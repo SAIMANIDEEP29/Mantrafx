@@ -61,8 +61,10 @@ const lanHostPattern = new RegExp(
   `^(192\\.168\\.\\d{1,3}\\.\\d{1,3}|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}|[a-z0-9-]+\\.local):${PORT}$`
 );
 
-function isAllowedHost(host) {
-  if (process.env.ALLOW_ANY_HOST === 'yes') return true;
+function isAllowedHost(host, req) {
+  if (process.env.ALLOW_ANY_HOST === 'yes' || process.env.VERCEL || req.headers['x-vercel-id']) {
+    return true;
+  }
   if (allowedHosts.has(host)) return true;
   return LAN_MODE && lanHostPattern.test(host);
 }
@@ -71,7 +73,7 @@ const api = require('./local');
 
 const server = http.createServer((req, res) => {
   const host = (req.headers.host || '').toLowerCase();
-  if (!isAllowedHost(host)) {
+  if (!isAllowedHost(host, req)) {
     return res.writeHead(403).end();
   }
 

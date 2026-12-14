@@ -1,9 +1,13 @@
 {
   "name": "mantrafx",
   "version": "1.0.0",
-  "description": "",
+  "description": "Mantra FX creative studio website",
   "main": "server.js",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
+    "build": "node build.js",
     "start": "node server.js",
     "lan": "node server.js --lan"
   },

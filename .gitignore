@@ -1,3 +1,6 @@
 data/
 node_modules/
 smtp.json
+public/three/
+public/inter/
+public/space-grotesk/

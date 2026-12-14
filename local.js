@@ -1,34 +1,172 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { DatabaseSync } = require('node:sqlite');
 
-const dir = process.env.MANTRA_TEST === 'yes' ? '../../work/test-data' : 'data';
+const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+const dir =
+  process.env.MANTRA_TEST === 'yes'
+    ? path.resolve(__dirname, '../../work/test-data')
+    : isVercel
+      ? '/tmp/mantra-fx-data'
+      : path.join(__dirname, 'data');
 const mediaDir = path.join(dir, 'media');
 fs.mkdirSync(mediaDir, { recursive: true });
 
 const keyFile = path.join(dir, 'admin-password.txt');
-if (!fs.existsSync(keyFile)) {
-  fs.writeFileSync(keyFile, crypto.randomBytes(18).toString('hex'), { mode: 0o600 });
+const envPass = (process.env.ADMIN_PASSWORD || '').trim();
+let password = envPass;
+if (!password) {
+  if (!fs.existsSync(keyFile)) {
+    fs.writeFileSync(keyFile, crypto.randomBytes(18).toString('hex'), { mode: 0o600 });
+  }
+  password = fs.readFileSync(keyFile, 'utf8').trim();
 }
-const password = fs.readFileSync(keyFile, 'utf8').trim();
 
-const db = new DatabaseSync(path.join(dir, 'mantra.sqlite'));
-db.exec(`
-  CREATE TABLE IF NOT EXISTS site(id INTEGER PRIMARY KEY, body TEXT, views INTEGER);
-  INSERT OR IGNORE INTO site VALUES(1, '{}', 0);
-  CREATE TABLE IF NOT EXISTS quotes(
-    id INTEGER PRIMARY KEY,
-    body TEXT,
-    status TEXT DEFAULT 'New',
-    created TEXT DEFAULT CURRENT_TIMESTAMP,
-    mail TEXT DEFAULT 'off'
-  );
-  CREATE TABLE IF NOT EXISTS sessions(
-    token TEXT PRIMARY KEY,
-    expires INTEGER NOT NULL
-  );
-`);
+function createStore() {
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(dir, 'mantra.sqlite'));
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS site(id INTEGER PRIMARY KEY, body TEXT, views INTEGER);
+      INSERT OR IGNORE INTO site VALUES(1, '{}', 0);
+      CREATE TABLE IF NOT EXISTS quotes(
+        id INTEGER PRIMARY KEY,
+        body TEXT,
+        status TEXT DEFAULT 'New',
+        created TEXT DEFAULT CURRENT_TIMESTAMP,
+        mail TEXT DEFAULT 'off'
+      );
+      CREATE TABLE IF NOT EXISTS sessions(
+        token TEXT PRIMARY KEY,
+        expires INTEGER NOT NULL
+      );
+    `);
+
+    return {
+      getSite() {
+        try {
+          return JSON.parse(db.prepare('SELECT body FROM site WHERE id = 1').get().body);
+        } catch {
+          return {};
+        }
+      },
+      incViews() {
+        db.exec('UPDATE site SET views = views + 1 WHERE id = 1');
+      },
+      getViews() {
+        return db.prepare('SELECT views FROM site WHERE id = 1').get().views;
+      },
+      saveSite(body) {
+        db.prepare('UPDATE site SET body = ? WHERE id = 1').run(JSON.stringify(body));
+      },
+      addQuote(clean) {
+        const id = db
+          .prepare('INSERT INTO quotes(body) VALUES(?)')
+          .run(JSON.stringify(clean)).lastInsertRowid;
+        return Number(id);
+      },
+      listQuotes() {
+        return db
+          .prepare('SELECT * FROM quotes ORDER BY id DESC')
+          .all()
+          .map((q) => ({ ...q, value: JSON.parse(q.body) }));
+      },
+      updateQuoteStatus(id, status) {
+        return db.prepare('UPDATE quotes SET status = ? WHERE id = ?').run(status, id).changes;
+      },
+      updateQuoteMail(id, mail) {
+        db.prepare('UPDATE quotes SET mail = ? WHERE id = ?').run(mail, id);
+      },
+      saveSession(token, expires) {
+        db.prepare('INSERT INTO sessions(token, expires) VALUES(?, ?)').run(token, expires);
+      },
+      validSession(token) {
+        if (!token) return false;
+        db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
+        const row = db.prepare('SELECT expires FROM sessions WHERE token = ?').get(token);
+        return Boolean(row && row.expires > Date.now());
+      },
+      deleteSession(token) {
+        if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+      },
+    };
+  } catch {
+    const stateFile = path.join(dir, 'state.json');
+    const load = () => {
+      try {
+        return JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      } catch {
+        return { site: {}, views: 0, quotes: [], sessions: {}, nextId: 1 };
+      }
+    };
+    const persist = (s) => fs.writeFileSync(stateFile, JSON.stringify(s));
+
+    return {
+      getSite: () => load().site || {},
+      incViews: () => {
+        const s = load();
+        s.views += 1;
+        persist(s);
+      },
+      getViews: () => load().views,
+      saveSite: (body) => {
+        const s = load();
+        s.site = body;
+        persist(s);
+      },
+      addQuote: (clean) => {
+        const s = load();
+        const id = s.nextId++;
+        s.quotes.unshift({
+          id,
+          body: JSON.stringify(clean),
+          value: clean,
+          status: 'New',
+          created: new Date().toISOString().slice(0, 19).replace('T', ' '),
+          mail: 'off',
+        });
+        persist(s);
+        return id;
+      },
+      listQuotes: () => load().quotes,
+      updateQuoteStatus: (id, status) => {
+        const s = load();
+        const q = s.quotes.find((item) => item.id === id);
+        if (!q) return 0;
+        q.status = status;
+        persist(s);
+        return 1;
+      },
+      updateQuoteMail: (id, mail) => {
+        const s = load();
+        const q = s.quotes.find((item) => item.id === id);
+        if (q) {
+          q.mail = mail;
+          persist(s);
+        }
+      },
+      saveSession: (token, expires) => {
+        const s = load();
+        s.sessions[token] = expires;
+        persist(s);
+      },
+      validSession: (token) => {
+        if (!token) return false;
+        const s = load();
+        const exp = s.sessions[token];
+        return Boolean(exp && exp > Date.now());
+      },
+      deleteSession: (token) => {
+        if (!token) return;
+        const s = load();
+        delete s.sessions[token];
+        persist(s);
+      },
+    };
+  }
+}
+
+const store = createStore();
 
 const mimeToExt = {
   'video/mp4': 'mp4',
@@ -46,26 +184,11 @@ const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 let failedLogins = 0;
 let lockUntil = 0;
 
-const getSite = () => {
-  try {
-    return JSON.parse(db.prepare('SELECT body FROM site WHERE id = 1').get().body);
-  } catch {
-    return {};
-  }
-};
-
 function safeEqual(a, b) {
   const bufA = Buffer.from(String(a));
   const bufB = Buffer.from(String(b));
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
-}
-
-function validSession(token) {
-  if (!token) return false;
-  db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
-  const row = db.prepare('SELECT expires FROM sessions WHERE token = ?').get(token);
-  return Boolean(row && row.expires > Date.now());
 }
 
 function trimStr(val, max) {
@@ -160,10 +283,10 @@ function cleanupUnusedMedia(siteData) {
 }
 
 async function notify(id, q) {
-  if (process.env.MANTRA_TEST === 'yes' || !fs.existsSync('smtp.json')) return;
-  const update = (m) => db.prepare('UPDATE quotes SET mail = ? WHERE id = ?').run(m, id);
+  const smtpPath = path.join(__dirname, 'smtp.json');
+  if (process.env.MANTRA_TEST === 'yes' || !fs.existsSync(smtpPath)) return;
   try {
-    const cfg = JSON.parse(fs.readFileSync('smtp.json', 'utf8'));
+    const cfg = JSON.parse(fs.readFileSync(smtpPath, 'utf8'));
     const smtp = require('nodemailer').createTransport({
       host: cfg.host,
       port: Number(cfg.port),
@@ -171,7 +294,7 @@ async function notify(id, q) {
       requireTLS: cfg.requireTLS !== false && Number(cfg.port) !== 465,
       auth: { user: cfg.user, pass: cfg.pass },
     });
-    update('sending');
+    store.updateQuoteMail(id, 'sending');
     const results = await Promise.allSettled([
       smtp.sendMail({
         from: cfg.from,
@@ -186,13 +309,16 @@ async function notify(id, q) {
         text: `Thank you for contacting Mantra FX. We received your request #${id}.`,
       }),
     ]);
-    update(results.map((r) => r.status).join(' / '));
+    store.updateQuoteMail(id, results.map((r) => r.status).join(' / '));
   } catch {
-    update('failed');
+    store.updateQuoteMail(id, 'failed');
   }
 }
 
 function readJsonBody(req) {
+  if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+    return Promise.resolve(req.body);
+  }
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -327,7 +453,7 @@ module.exports = async (req, res, pathname = (req.url || '/').split('?')[0]) => 
 
     const route = pathname.slice(5);
     const token = req.headers.cookie?.match(/(?:^|; )studio=([^;]+)/)?.[1];
-    if (!['site', 'quote', 'login'].includes(route) && !validSession(token)) {
+    if (!['site', 'quote', 'login'].includes(route) && !store.validSession(token)) {
       return fail(401);
     }
 
@@ -339,11 +465,13 @@ module.exports = async (req, res, pathname = (req.url || '/').split('?')[0]) => 
     }
 
     const body = await readJsonBody(req);
+    const isHttps = isVercel || req.headers['x-forwarded-proto'] === 'https';
+    const secureFlag = isHttps ? '; Secure' : '';
 
     switch (route) {
       case 'site': {
-        db.exec('UPDATE site SET views = views + 1 WHERE id = 1');
-        return send(getSite());
+        store.incViews();
+        return send(store.getSite());
       }
       case 'login': {
         if (Date.now() < lockUntil) return fail(429);
@@ -358,48 +486,43 @@ module.exports = async (req, res, pathname = (req.url || '/').split('?')[0]) => 
         failedLogins = 0;
         lockUntil = 0;
         const newToken = crypto.randomUUID();
-        db.prepare('INSERT INTO sessions(token, expires) VALUES(?, ?)').run(
-          newToken,
-          Date.now() + SESSION_TTL_MS
+        store.saveSession(newToken, Date.now() + SESSION_TTL_MS);
+        res.setHeader(
+          'Set-Cookie',
+          `studio=${newToken}; HttpOnly; SameSite=Strict; Path=/api${secureFlag}`
         );
-        res.setHeader('Set-Cookie', `studio=${newToken}; HttpOnly; SameSite=Strict; Path=/api`);
         return send();
       }
       case 'logout': {
-        if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
-        res.setHeader('Set-Cookie', 'studio=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0');
+        store.deleteSession(token);
+        res.setHeader(
+          'Set-Cookie',
+          `studio=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0${secureFlag}`
+        );
         return send();
       }
       case 'quote': {
         const clean = sanitizeQuote(body);
         if (!clean) return fail(400);
-        const id = db
-          .prepare('INSERT INTO quotes(body) VALUES(?)')
-          .run(JSON.stringify(clean)).lastInsertRowid;
-        notify(Number(id), clean);
-        return send({ id: Number(id) });
+        const id = store.addQuote(clean);
+        notify(id, clean);
+        return send({ id });
       }
       case 'admin': {
-        const views = db.prepare('SELECT views FROM site WHERE id = 1').get().views;
-        const quotes = db
-          .prepare('SELECT * FROM quotes ORDER BY id DESC')
-          .all()
-          .map((q) => ({ ...q, value: JSON.parse(q.body) }));
-        return send({ views, quotes });
+        return send({ views: store.getViews(), quotes: store.listQuotes() });
       }
       case 'status': {
         const id = Number(body?.id);
         if (!Number.isInteger(id) || id <= 0 || !ALLOWED_STATUSES.has(body?.status)) {
           return fail(400);
         }
-        const info = db.prepare('UPDATE quotes SET status = ? WHERE id = ?').run(body.status, id);
-        if (info.changes === 0) return fail(404);
+        if (store.updateQuoteStatus(id, body.status) === 0) return fail(404);
         return send();
       }
       case 'save': {
         const clean = sanitizeSitePayload(body);
         if (!clean) return fail(400);
-        db.prepare('UPDATE site SET body = ? WHERE id = 1').run(JSON.stringify(clean));
+        store.saveSite(clean);
         cleanupUnusedMedia(clean);
         return send();
       }
