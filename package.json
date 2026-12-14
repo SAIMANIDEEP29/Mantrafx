@@ -2,7 +2,6 @@
   "name": "mantrafx",
   "version": "1.0.0",
   "description": "Mantra FX creative studio website",
-  "main": "server.js",
   "engines": {
     "node": "22.x"
   },

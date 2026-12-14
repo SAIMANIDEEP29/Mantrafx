@@ -316,8 +316,24 @@ async function notify(id, q) {
 }
 
 function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
-    return Promise.resolve(req.body);
+  if (req.body !== undefined) {
+    if (typeof req.body === 'string') {
+      try {
+        return Promise.resolve(JSON.parse(req.body));
+      } catch {
+        return Promise.reject(Object.assign(new Error('Invalid JSON'), { status: 400 }));
+      }
+    }
+    if (Buffer.isBuffer(req.body)) {
+      try {
+        return Promise.resolve(JSON.parse(req.body.toString('utf8')));
+      } catch {
+        return Promise.reject(Object.assign(new Error('Invalid JSON'), { status: 400 }));
+      }
+    }
+    if (typeof req.body === 'object') {
+      return Promise.resolve(req.body);
+    }
   }
   return new Promise((resolve, reject) => {
     let size = 0;
