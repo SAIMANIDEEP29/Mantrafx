@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mantra FX — Creative Studio, Vijayawada</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="/wing.svg">
+</head>
+<body data-route="home">
+  <div id="intro" hidden aria-label="Studio introduction">
+    <canvas id="intro-fx" aria-hidden="true"></canvas>
+    <div class="intro-stage">
+      <div class="lantern-glow" aria-hidden="true"></div>
+      <div class="logo intro-logo"></div>
+    </div>
+    <p class="intro-tag">Crafting your ideas with our edits</p>
+    <button type="button" id="skip-intro">Skip intro ↗</button>
+  </div>
+
+  <header id="home">
+    <div class="container header-inner">
+      <a href="/" data-link="/" aria-label="Mantra FX" class="logo"></a>
+      <nav aria-label="Primary">
+        <a href="/" data-link="/" class="active">Home</a>
+        <a href="/about" data-link="/about">About</a>
+        <a href="/services" data-link="/services">Services</a>
+        <a href="/portfolio" data-link="/portfolio">Portfolio</a>
+        <a href="/process" data-link="/process">Process</a>
+        <a href="/contact" data-link="/contact">Contact</a>
+      </nav>
+      <a class="cta magnetic" href="/contact" data-link="/contact">Request a quote <b>↗</b></a>
+      <button type="button" id="menu" aria-label="Toggle menu" aria-expanded="false">☰</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================== PAGE 1: HOME ==================== -->
+    <div class="page" data-page="home">
+      <div id="hero">
+        <div id="flight" aria-hidden="true"></div>
+        <div class="container hero-inner">
+          <div class="copy">
+            <small>Creative studio &nbsp;/&nbsp; Kanuru, Vijayawada</small>
+            <h1>Crafting your<br>ideas with<br><em>our edits.</em></h1>
+            <p class="hero-sub">A multidisciplinary creative studio crafting brand identities, responsive websites, social media visuals, video edits, and 3D visual effects.</p>
+            <div class="row">
+              <button type="button" id="play" class="magnetic"><span>▶</span> Watch demo reel</button>
+              <a href="/portfolio" data-link="/portfolio">Explore portfolio &nbsp;↘</a>
+            </div>
+            <div class="hero-metrics" aria-label="Studio focus">
+              <div><strong>05</strong><span>Creative Disciplines</span></div>
+              <div><strong>06</strong><span>Stage Production Flow</span></div>
+              <div><strong>4K &amp; 3D</strong><span>Motion &amp; Visual Effects</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="base">
+          <a href="#home-services">↓ &nbsp; Scroll to explore</a>
+          <button type="button" id="sound">▥ &nbsp; Sound off</button>
+        </div>
+      </div>
+
+      <div class="marquee-band" aria-hidden="true">
+        <div class="marquee-track">
+          <span>Brand Design</span><i>✦</i>
+          <span>Web Design</span><i>✦</i>
+          <span>Social Media Content</span><i>✦</i>
+          <span>Video Editing</span><i>✦</i>
+          <span>VFX &amp; 3D</span><i>✦</i>
+          <span>Brand Design</span><i>✦</i>
+          <span>Web Design</span><i>✦</i>
+          <span>Social Media Content</span><i>✦</i>
+          <span>Video Editing</span><i>✦</i>
+          <span>VFX &amp; 3D</span><i>✦</i>
+        </div>
+      </div>
+
+      <section id="home-about">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <small>01 / The studio</small>
+              <h2>Designed to make ideas unforgettable</h2>
+            </div>
+            <a class="section-more" href="/about" data-link="/about">About Mantra FX ↗</a>
+          </div>
+          <div class="home-about-split">
+            <p id="home-bio" class="lead-copy"></p>
+            <div class="mini-pillars">
+              <div><span>01</span><strong>Brand &amp; Visual Systems</strong></div>
+              <div><span>02</span><strong>Web &amp; Interactive UI</strong></div>
+              <div><span>03</span><strong>Editing, Motion &amp; 3D</strong></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="home-services">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <small>02 / Capabilities</small>
+              <h2>Interactive services</h2>
+            </div>
+            <a class="section-more" href="/services" data-link="/services">Explore all services ↗</a>
+          </div>
+          <div id="home-services-grid" class="services-preview-grid"></div>
+        </div>
+      </section>
+
+      <section id="home-work">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <small>03 / Featured work</small>
+              <h2>Selected portfolio highlights</h2>
+            </div>
+            <a class="section-more" href="/portfolio" data-link="/portfolio">View full portfolio ↗</a>
+          </div>
+          <div id="home-gallery" class="grid"></div>
+        </div>
+      </section>
+
+      <section id="home-process">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <small>04 / Workflow</small>
+              <h2>How we bring projects to life</h2>
+            </div>
+            <a class="section-more" href="/process" data-link="/process">Our 6-step process ↗</a>
+          </div>
+          <ol class="process-strip">
+            <li><span>01</span><strong>Discover</strong></li>
+            <li><span>02</span><strong>Conceptualize</strong></li>
+            <li><span>03</span><strong>Design</strong></li>
+            <li><span>04</span><strong>Produce</strong></li>
+            <li><span>05</span><strong>Refine</strong></li>
+            <li><span>06</span><strong>Deliver</strong></li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="home-cta">
+        <div class="container">
+          <div class="cta-banner">
+            <div>
+              <small>05 / Start a project</small>
+              <h2>Have an idea?<br><em>Let's bring it to life.</em></h2>
+              <p id="home-contact-summary"></p>
+            </div>
+            <div class="cta-banner-actions">
+              <a class="cta magnetic" href="/contact" data-link="/contact">Request a Quote <b>↗</b></a>
+              <a class="ghost-btn" href="/portfolio" data-link="/portfolio">Browse work</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PAGE 2: ABOUT US ==================== -->
+    <div class="page" data-page="about" hidden>
+      <section class="page-banner">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <a href="/" data-link="/">Home</a><span>/</span><span>About Us</span>
+          </nav>
+          <small>01 / About Mantra FX</small>
+          <h1>A creative production studio<br>built around <em>craft &amp; motion.</em></h1>
+          <p class="banner-desc">Based in Kanuru, Vijayawada, we unite graphic identity, interactive web design, motion editing, and 3D VFX under one roof.</p>
+        </div>
+      </section>
+
+      <section>
+        <div class="container about-grid">
+          <div class="about-copy">
+            <small>Our story</small>
+            <h2>Who we are</h2>
+            <p id="bio"></p>
+            <h3>Creative philosophy</h3>
+            <p>Every project starts with clarity of intent — combining graphic structure, pacing, lighting, and interactive engineering so your brand stands out across web, cinema, and social platforms.</p>
+          </div>
+          <div class="pillars" aria-label="Studio disciplines">
+            <div><span>01</span><strong>Identity &amp; Brand Systems</strong><p>Distinctive marks, typography, and visual languages built to scale across print and digital touchpoints.</p></div>
+            <div><span>02</span><strong>Motion &amp; Post-Production</strong><p>Rhythm-driven cuts, cinema colour grading, and social-first edits engineered for retention.</p></div>
+            <div><span>03</span><strong>Interactive Web &amp; 3D VFX</strong><p>Dimensional interfaces, product renders, and composited visuals that elevate brand perception.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="container">
+          <small>Studio standards</small>
+          <h2>How we work with brands</h2>
+          <div class="standards-grid">
+            <div class="std-card"><span>01</span><strong>Cinematic Detail</strong><p>From typography kerning to colour LUTs and 3D lighting, every frame is finished deliberately.</p></div>
+            <div class="std-card"><span>02</span><strong>Single-Studio Continuity</strong><p>Your brand mark, website, social reels, and launch film share one unified visual language.</p></div>
+            <div class="std-card"><span>03</span><strong>Launch-Ready Deliverables</strong><p>Clean vector kits, 4K masters, vertical social formats, and responsive web builds ready to publish.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section hidden id="reviews">
+        <div class="container">
+          <small>Client reviews</small>
+          <h2>Client feedback</h2>
+          <div id="reviews-body"></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="container">
+          <div class="cta-banner">
+            <div>
+              <small>Next step</small>
+              <h2>Ready to collaborate?</h2>
+              <p>Tell us about your brand, campaign, or website goals.</p>
+            </div>
+            <div class="cta-banner-actions">
+              <a class="cta magnetic" href="/contact" data-link="/contact">Request a Quote <b>↗</b></a>
+              <a class="ghost-btn" href="/services" data-link="/services">Explore services</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PAGE 3: SERVICES ==================== -->
+    <div class="page" data-page="services" hidden>
+      <section class="page-banner">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <a href="/" data-link="/">Home</a><span>/</span><span>Services</span>
+          </nav>
+          <small>02 / What we offer</small>
+          <h1>Five creative disciplines.<br><em>One studio standard.</em></h1>
+          <p class="banner-desc">Explore live interactive previews, deliverables, and before-and-after post-production controls for every service.</p>
+          <div id="service-jump" class="jump-pills"></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="container">
+          <div id="services-showcase" class="services-showcase"></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="container">
+          <div class="cta-banner">
+            <div>
+              <small>Custom packages</small>
+              <h2>Need multiple services together?</h2>
+              <p>Every quote is tailored to your scope, timeline, and deliverables.</p>
+            </div>
+            <div class="cta-banner-actions">
+              <a class="cta magnetic" href="/contact" data-link="/contact">Request a Custom Quote <b>↗</b></a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PAGE 4: PORTFOLIO ==================== -->
+    <div class="page" data-page="portfolio" hidden>
+      <section class="page-banner">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <a href="/" data-link="/">Home</a><span>/</span><span>Portfolio</span>
+          </nav>
+          <small>03 / Selected work</small>
+          <h1>Projects &amp;<br><em>motion studies.</em></h1>
+          <p class="banner-desc">Filter across branding, websites, social media content, video editing, and 3D VFX. Click any project to inspect it full screen.</p>
+        </div>
+      </section>
+
+      <section>
+        <div class="container">
+          <div id="filters" role="tablist" aria-label="Filter projects by service"></div>
+          <div class="grid" id="gallery"></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="container">
+          <div class="cta-banner">
+            <div>
+              <small>Your project next</small>
+              <h2>Want results like these?</h2>
+              <p>Share your reference links, brief, and target date for a tailored quote.</p>
+            </div>
+            <div class="cta-banner-actions">
+              <a class="cta magnetic" href="/contact" data-link="/contact">Request a Quote <b>↗</b></a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PAGE 5: OUR PROCESS ==================== -->
+    <div class="page" data-page="process" hidden>
+      <section class="page-banner">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <a href="/" data-link="/">Home</a><span>/</span><span>Our Process</span>
+          </nav>
+          <small>04 / Production workflow</small>
+          <h1>From initial brief<br><em>to final delivery.</em></h1>
+          <p class="banner-desc">A structured six-stage workflow built for creative clarity, scheduled checkpoints, and launch-ready output.</p>
+        </div>
+      </section>
+
+      <section id="process">
+        <div class="container">
+          <div class="timeline-wrap">
+            <div class="timeline-track" aria-hidden="true">
+              <div id="process-line"></div>
+              <div id="process-butterfly"></div>
+            </div>
+            <ol class="process-detailed-grid">
+              <li>
+                <span>Stage 01</span>
+                <strong>Discover</strong>
+                <p>Understanding your brand voice, audience, references, and project objectives.</p>
+                <em>Output: Project brief &amp; scope alignment</em>
+              </li>
+              <li>
+                <span>Stage 02</span>
+                <strong>Conceptualize</strong>
+                <p>Shaping moodboards, storyboards, structure, and visual direction.</p>
+                <em>Output: Creative direction &amp; concept deck</em>
+              </li>
+              <li>
+                <span>Stage 03</span>
+                <strong>Design</strong>
+                <p>Crafting identities, UI layouts, styleframes, and 3D look-dev.</p>
+                <em>Output: Styleframes, brand marks &amp; prototypes</em>
+              </li>
+              <li>
+                <span>Stage 04</span>
+                <strong>Produce</strong>
+                <p>Building responsive pages, editing timelines, motion, and VFX passes.</p>
+                <em>Output: Full production cut / working build</em>
+              </li>
+              <li>
+                <span>Stage 05</span>
+                <strong>Refine</strong>
+                <p>Colour grading, sound polish, motion tuning, and cross-device QA.</p>
+                <em>Output: Review revisions &amp; master polish</em>
+              </li>
+              <li>
+                <span>Stage 06</span>
+                <strong>Deliver</strong>
+                <p>Final exports, source handoff, launch support, and ready-to-publish assets.</p>
+                <em>Output: Final 4K, web, or vector kit</em>
+              </li>
+            </ol>
+          </div>
+
+          <div class="process-details">
+            <div class="process-box">
+              <strong>Collaborative checkpoints</strong>
+              <p>Every stage concludes with a clear review milestone so creative direction, pacing, and expectations stay aligned before moving forward.</p>
+            </div>
+            <div class="process-box">
+              <strong>Built for real distribution</strong>
+              <p>Whether you need 9:16 social reels, 4K cinema edits, print-ready vector kits, or web builds, assets arrive organized and ready to publish.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="container">
+          <div class="cta-banner">
+            <div>
+              <small>Begin stage 01</small>
+              <h2>Start with your brief today.</h2>
+              <p>Tell us what you are building and when you want to launch.</p>
+            </div>
+            <div class="cta-banner-actions">
+              <a class="cta magnetic" href="/contact" data-link="/contact">Request a Quote <b>↗</b></a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PAGE 6: CONTACT ==================== -->
+    <div class="page" data-page="contact" hidden>
+      <section class="page-banner">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <a href="/" data-link="/">Home</a><span>/</span><span>Contact</span>
+          </nav>
+          <small>05 / Request a quote</small>
+          <h1>Have an idea?<br><em>Let's bring it to life.</em></h1>
+          <p class="banner-desc">All pricing is quotation-based. Share your required service, project details, and optional deadline below.</p>
+        </div>
+      </section>
+
+      <section id="contact">
+        <div class="container">
+          <div class="grid contact-grid">
+            <div class="contact-side">
+              <div id="details"></div>
+              <div class="next-steps">
+                <strong>What happens after you submit</strong>
+                <ol>
+                  <li><span>01</span>Your quotation enquiry is saved directly for the studio team.</li>
+                  <li><span>02</span>We review your selected service, brief, and target timeline.</li>
+                  <li><span>03</span>We follow up via email or phone with a tailored quote.</li>
+                </ol>
+              </div>
+            </div>
+            <form id="quote">
+              <input name="name" placeholder="Full name" maxlength="120" required>
+              <input type="email" name="email" placeholder="Email" maxlength="160" required>
+              <input name="phone" type="tel" placeholder="Phone number" maxlength="32" required>
+              <input name="company" placeholder="Company (optional)" maxlength="120">
+              <select name="service" required>
+                <option value="">Select a service</option>
+              </select>
+              <label>Deadline (optional)<input type="date" name="deadline"></label>
+              <textarea name="brief" required placeholder="Tell us about your idea" maxlength="2000"></textarea>
+              <button type="submit" class="cta magnetic">Send request ↗</button>
+              <output aria-live="polite"></output>
+            </form>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container footer-grid">
+      <div class="foot-brand">
+        <a class="logo" href="/" data-link="/" aria-label="Mantra FX"></a>
+        <p>Crafting your ideas with our edits — Brand Design, Web Design, Social Content, Video Editing &amp; 3D VFX in Vijayawada.</p>
+      </div>
+      <div class="foot-col">
+        <strong>Pages</strong>
+        <a href="/" data-link="/">Home</a>
+        <a href="/about" data-link="/about">About Us</a>
+        <a href="/services" data-link="/services">Services</a>
+        <a href="/portfolio" data-link="/portfolio">Portfolio</a>
+        <a href="/process" data-link="/process">Our Process</a>
+        <a href="/contact" data-link="/contact">Request a Quote</a>
+      </div>
+      <div class="foot-col">
+        <strong>Studio</strong>
+        <span class="foot-meta" id="foot-contact"></span>
+        <span class="foot-meta">© Mantra FX · Kanuru, Vijayawada</span>
+        <div class="foot-links">
+          <a href="#home" id="back-top">Back to top ↑</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <dialog aria-modal="true">
+    <div class="dialog-bar">
+      <span class="dialog-title">Mantra FX</span>
+      <button type="button" id="close" aria-label="Close">×</button>
+    </div>
+    <article></article>
+  </dialog>
+
+  <script src="/site.js"></script>
+  <script type="module" src="/flight.js"></script>
+</body>
+</html>
