@@ -1493,20 +1493,20 @@ article details {
 
 .intro-logo {
   width: 100%;
-  animation: introReveal 4.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: introReveal 5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .lantern-glow {
   position: absolute;
   left: 84.5%;
   top: 38%;
-  width: 120px;
-  height: 120px;
+  width: 130px;
+  height: 130px;
   transform: translate(-50%, -50%) scale(0.3);
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 212, 71, 0.855) 0%, rgba(255, 204, 0, 0.34) 38%, transparent 72%);
+  background: radial-gradient(circle, rgba(255, 212, 71, 0.92) 0%, rgba(255, 204, 0, 0.4) 38%, transparent 72%);
   filter: blur(8px);
-  animation: lanternPulse 4.7s ease-out forwards;
+  animation: lanternPulse 5s ease-out forwards;
   pointer-events: none;
 }
 
@@ -1518,7 +1518,7 @@ article details {
   text-transform: uppercase;
   color: var(--metallic);
   opacity: 0;
-  animation: tagFade 4.7s ease forwards;
+  animation: tagFade 5s ease forwards;
 }
 
 #skip-intro {
@@ -1541,20 +1541,22 @@ article details {
 
 @keyframes lanternPulse {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
-  30% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
-  85% { opacity: 0.75; transform: translate(-50%, -50%) scale(1.35); }
-  100% { opacity: 0.3; transform: translate(-50%, -50%) scale(1.5); }
+  20% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  75% { opacity: 0.85; transform: translate(-50%, -50%) scale(1.35); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); }
 }
 
 @keyframes introReveal {
-  0% { clip-path: circle(5% at 84.5% 38%); filter: invert(1) brightness(1) sepia(1) saturate(5.5) hue-rotate(-2deg); }
-  55% { clip-path: circle(120% at 84.5% 38%); }
-  100% { clip-path: circle(140% at 50% 50%); transform: scale(1.03); }
+  0% { clip-path: circle(4% at 84.5% 38%); opacity: 1; transform: scale(1); }
+  62% { clip-path: circle(130% at 84.5% 38%); opacity: 1; transform: scale(1.02); }
+  85% { clip-path: circle(140% at 50% 50%); opacity: 1; transform: scale(1.06); }
+  100% { clip-path: circle(140% at 50% 50%); opacity: 0; transform: scale(1.25); }
 }
 
 @keyframes tagFade {
-  0%, 35% { opacity: 0; transform: translateY(8px); }
-  70%, 100% { opacity: 1; transform: translateY(0); }
+  0%, 30% { opacity: 0; transform: translateY(8px); }
+  55%, 85% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-4px); }
 }
 
 /* Tablet breakpoint */

@@ -157,15 +157,8 @@ function reveal() {
   }
 }
 
-if (
-  !reduce &&
-  !location.hash &&
-  location.pathname === '/' &&
-  performance.getEntriesByType('navigation')[0]?.type === 'navigate'
-) {
-  const seen = sessionStorage.getItem('mantra_seen') === '1';
-  sessionStorage.setItem('mantra_seen', '1');
-  if (seen) intro.classList.add('fast');
+const navType = performance.getEntriesByType('navigation')[0]?.type;
+if (!reduce && !location.hash && location.pathname === '/' && navType !== 'back_forward') {
   intro.hidden = false;
   startIntroParticles();
   intro.onclick = reveal;
@@ -173,7 +166,7 @@ if (
     e.stopPropagation();
     reveal();
   };
-  introTimer = setTimeout(reveal, seen ? 2000 : 5000);
+  introTimer = setTimeout(reveal, 5000);
 }
 
 // --- Mobile Navigation ---
