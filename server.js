@@ -49,12 +49,20 @@ const pageRoutes = new Set([
   '/admin',
 ]);
 
-const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const allowedHosts = new Set([
+  `127.0.0.1:${PORT}`,
+  `localhost:${PORT}`,
+  ...(process.env.ALLOWED_HOSTS || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean),
+]);
 const lanHostPattern = new RegExp(
   `^(192\\.168\\.\\d{1,3}\\.\\d{1,3}|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}|[a-z0-9-]+\\.local):${PORT}$`
 );
 
 function isAllowedHost(host) {
+  if (process.env.ALLOW_ANY_HOST === 'yes') return true;
   if (allowedHosts.has(host)) return true;
   return LAN_MODE && lanHostPattern.test(host);
 }

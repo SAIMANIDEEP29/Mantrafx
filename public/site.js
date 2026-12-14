@@ -173,7 +173,7 @@ if (
     e.stopPropagation();
     reveal();
   };
-  introTimer = setTimeout(reveal, seen ? 1150 : 2750);
+  introTimer = setTimeout(reveal, seen ? 2000 : 5000);
 }
 
 // --- Mobile Navigation ---
