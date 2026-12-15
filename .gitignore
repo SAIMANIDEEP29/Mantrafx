@@ -2,3 +2,5 @@ data/
 dist/
 node_modules/
 smtp.json
+.env
+.env.local

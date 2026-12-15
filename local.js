@@ -1,269 +1,57 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { dir, mediaDir, isVercel, JWT_SECRET, store, ensureAdminSeeded } = require('./lib/db');
+const {
+  verifyPassword,
+  hashPassword,
+  signToken,
+  verifyToken,
+  extractToken,
+  setAuthCookie,
+  clearAuthCookie,
+  getSafeUser,
+} = require('./lib/auth');
+const { encryptSecret } = require('./lib/crypto');
+const {
+  ALLOWED_STATUSES,
+  ALLOWED_MIME,
+  trimStr,
+  isValidEmail,
+  isValidSmtpHost,
+  sanitizeQuote,
+  sanitizeSitePayload,
+} = require('./lib/validation');
+const { getClientIp, checkRateLimit } = require('./lib/rateLimit');
+const { applySecurityHeaders, verifyCorsAndOrigin } = require('./lib/security');
+const {
+  hasConfiguredSmtp,
+  sendOtpEmail,
+  notifyNewQuote,
+  notifyStatusChange,
+  sendTestEmails,
+} = require('./lib/mailer');
+const { createOtp, verifyAndConsumeOtp } = require('./lib/otp');
 
-const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
-const dir =
-  process.env.MANTRA_TEST === 'yes'
-    ? path.resolve(__dirname, '../../work/test-data')
-    : isVercel
-      ? '/tmp/mantra-fx-data'
-      : path.join(__dirname, 'data');
-const mediaDir = path.join(dir, 'media');
-fs.mkdirSync(mediaDir, { recursive: true });
-
-const keyFile = path.join(dir, 'admin-password.txt');
-const envPass = (process.env.ADMIN_PASSWORD || '').trim();
-let password = envPass;
-if (!password) {
-  if (!fs.existsSync(keyFile)) {
-    fs.writeFileSync(keyFile, crypto.randomBytes(18).toString('hex'), { mode: 0o600 });
-  }
-  password = fs.readFileSync(keyFile, 'utf8').trim();
-}
-
-function createStore() {
-  try {
-    const { DatabaseSync } = require('node:sqlite');
-    const db = new DatabaseSync(path.join(dir, 'mantra.sqlite'));
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS site(id INTEGER PRIMARY KEY, body TEXT, views INTEGER);
-      INSERT OR IGNORE INTO site VALUES(1, '{}', 0);
-      CREATE TABLE IF NOT EXISTS quotes(
-        id INTEGER PRIMARY KEY,
-        body TEXT,
-        status TEXT DEFAULT 'New',
-        created TEXT DEFAULT CURRENT_TIMESTAMP,
-        mail TEXT DEFAULT 'off'
-      );
-      CREATE TABLE IF NOT EXISTS sessions(
-        token TEXT PRIMARY KEY,
-        expires INTEGER NOT NULL
-      );
-    `);
-
-    return {
-      getSite() {
-        try {
-          return JSON.parse(db.prepare('SELECT body FROM site WHERE id = 1').get().body);
-        } catch {
-          return {};
-        }
-      },
-      incViews() {
-        db.exec('UPDATE site SET views = views + 1 WHERE id = 1');
-      },
-      getViews() {
-        return db.prepare('SELECT views FROM site WHERE id = 1').get().views;
-      },
-      saveSite(body) {
-        db.prepare('UPDATE site SET body = ? WHERE id = 1').run(JSON.stringify(body));
-      },
-      addQuote(clean) {
-        const id = db
-          .prepare('INSERT INTO quotes(body) VALUES(?)')
-          .run(JSON.stringify(clean)).lastInsertRowid;
-        return Number(id);
-      },
-      listQuotes() {
-        return db
-          .prepare('SELECT * FROM quotes ORDER BY id DESC')
-          .all()
-          .map((q) => ({ ...q, value: JSON.parse(q.body) }));
-      },
-      updateQuoteStatus(id, status) {
-        return db.prepare('UPDATE quotes SET status = ? WHERE id = ?').run(status, id).changes;
-      },
-      updateQuoteMail(id, mail) {
-        db.prepare('UPDATE quotes SET mail = ? WHERE id = ?').run(mail, id);
-      },
-      saveSession(token, expires) {
-        db.prepare('INSERT INTO sessions(token, expires) VALUES(?, ?)').run(token, expires);
-      },
-      validSession(token) {
-        if (!token) return false;
-        db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
-        const row = db.prepare('SELECT expires FROM sessions WHERE token = ?').get(token);
-        return Boolean(row && row.expires > Date.now());
-      },
-      deleteSession(token) {
-        if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
-      },
-    };
-  } catch {
-    const stateFile = path.join(dir, 'state.json');
-    const load = () => {
-      try {
-        return JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-      } catch {
-        return { site: {}, views: 0, quotes: [], sessions: {}, nextId: 1 };
-      }
-    };
-    const persist = (s) => fs.writeFileSync(stateFile, JSON.stringify(s));
-
-    return {
-      getSite: () => load().site || {},
-      incViews: () => {
-        const s = load();
-        s.views += 1;
-        persist(s);
-      },
-      getViews: () => load().views,
-      saveSite: (body) => {
-        const s = load();
-        s.site = body;
-        persist(s);
-      },
-      addQuote: (clean) => {
-        const s = load();
-        const id = s.nextId++;
-        s.quotes.unshift({
-          id,
-          body: JSON.stringify(clean),
-          value: clean,
-          status: 'New',
-          created: new Date().toISOString().slice(0, 19).replace('T', ' '),
-          mail: 'off',
-        });
-        persist(s);
-        return id;
-      },
-      listQuotes: () => load().quotes,
-      updateQuoteStatus: (id, status) => {
-        const s = load();
-        const q = s.quotes.find((item) => item.id === id);
-        if (!q) return 0;
-        q.status = status;
-        persist(s);
-        return 1;
-      },
-      updateQuoteMail: (id, mail) => {
-        const s = load();
-        const q = s.quotes.find((item) => item.id === id);
-        if (q) {
-          q.mail = mail;
-          persist(s);
-        }
-      },
-      saveSession: (token, expires) => {
-        const s = load();
-        s.sessions[token] = expires;
-        persist(s);
-      },
-      validSession: (token) => {
-        if (!token) return false;
-        const s = load();
-        const exp = s.sessions[token];
-        return Boolean(exp && exp > Date.now());
-      },
-      deleteSession: (token) => {
-        if (!token) return;
-        const s = load();
-        delete s.sessions[token];
-        persist(s);
-      },
-    };
-  }
-}
-
-const store = createStore();
-
-const mimeToExt = {
-  'video/mp4': 'mp4',
-  'video/webm': 'webm',
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
-const extToMime = Object.fromEntries(Object.entries(mimeToExt).map(([k, v]) => [v, k]));
-const ALLOWED_STATUSES = new Set(['New', 'In progress', 'Closed']);
 const MAX_JSON_BYTES = 200_000;
-const MAX_UPLOAD_BYTES = 150_000_000;
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const MAX_VIDEO_BYTES = 150_000_000;
+const MAX_IMAGE_BYTES = 10_000_000;
 
-let failedLogins = 0;
-let lockUntil = 0;
+const DEFAULT_STUDIO = {
+  headline: 'Crafting your ideas with our edits.',
+  about:
+    'Mantra FX is a creative studio in Vijayawada. We design identities, build websites and bring stories to life through editing, animation and visual effects.',
+  phone: '9640205851',
+  email: 'mantra.fx.26@gmail.com',
+  instagram: 'mantra_fx_26',
+  address:
+    'Second Floor, 8-270, MRF Building, NTR Marg, Kamayyathopu Center, Kanuru, Vijayawada 520007',
+  review: '',
+};
 
-function safeEqual(a, b) {
-  const bufA = Buffer.from(String(a));
-  const bufB = Buffer.from(String(b));
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
-function trimStr(val, max) {
-  return typeof val === 'string' ? val.trim().slice(0, max) : '';
-}
-
-function sanitizeQuote(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const q = {
-    name: trimStr(raw.name, 120),
-    email: trimStr(raw.email, 160),
-    phone: trimStr(raw.phone, 32),
-    company: trimStr(raw.company, 120),
-    service: trimStr(raw.service, 100),
-    deadline: trimStr(raw.deadline, 32),
-    brief: trimStr(raw.brief, 2000),
-  };
-  const digits = q.phone.replace(/\D/g, '');
-  if (!q.name || !q.email || !q.phone || !q.service || !q.brief) return null;
-  if (digits.length < 7 || digits.length > 15) return null;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q.email)) return null;
-  return q;
-}
-
-function isMediaUrl(url) {
-  return typeof url === 'string' && /^\/media\/[0-9a-f-]+\.(jpg|png|webp|webm|mp4)$/.test(url);
-}
-
-function sanitizeSitePayload(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const s = raw.studio;
-  if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
-  if (!Array.isArray(raw.names) || raw.names.length !== 5) return null;
-  if (!Array.isArray(raw.desc) || raw.desc.length !== 5) return null;
-  if (!Array.isArray(raw.projects)) return null;
-
-  const studio = {
-    headline: trimStr(s.headline, 160) || 'Crafting your ideas with our edits.',
-    about: trimStr(s.about, 1200),
-    phone: trimStr(s.phone, 32),
-    email: trimStr(s.email, 160),
-    instagram: trimStr(s.instagram, 80).replace(/^@/, ''),
-    address: trimStr(s.address, 260),
-    review: trimStr(s.review, 800),
-  };
-
-  const names = raw.names.map((n, i) => trimStr(n, 80) || `Service ${i + 1}`);
-  const desc = raw.desc.map((d) => trimStr(d, 400));
-
-  const projects = [];
-  for (const p of raw.projects.slice(0, 60)) {
-    if (!p || typeof p !== 'object') continue;
-    const idx = Number.isInteger(p.i) && p.i >= 0 && p.i < 5 ? p.i : 0;
-    const item = {
-      title: trimStr(p.title, 100) || 'Untitled project',
-      i: idx,
-      desc: trimStr(p.desc, 400),
-    };
-    if (isMediaUrl(p.url)) {
-      item.url = p.url;
-      item.video = Boolean(p.video);
-    }
-    if (isMediaUrl(p.beforeUrl)) {
-      item.beforeUrl = p.beforeUrl;
-      item.beforeVideo = Boolean(p.beforeVideo);
-    }
-    projects.push(item);
-  }
-
-  let reel = null;
-  if (raw.reel && typeof raw.reel === 'object' && isMediaUrl(raw.reel.url)) {
-    reel = { url: raw.reel.url, video: true };
-  }
-
-  return { studio, names, desc, projects, reel };
+function currentStudio() {
+  const s = store.getSite();
+  return { ...DEFAULT_STUDIO, ...(s.studio || {}) };
 }
 
 function cleanupUnusedMedia(siteData) {
@@ -273,6 +61,7 @@ function cleanupUnusedMedia(siteData) {
     if (p.url) referenced.add(path.basename(p.url));
     if (p.beforeUrl) referenced.add(path.basename(p.beforeUrl));
   }
+  if (!fs.existsSync(mediaDir)) return;
   for (const file of fs.readdirSync(mediaDir)) {
     if (/^[0-9a-f-]+\.(jpg|png|webp|webm|mp4)$/.test(file) && !referenced.has(file)) {
       try {
@@ -282,51 +71,18 @@ function cleanupUnusedMedia(siteData) {
   }
 }
 
-async function notify(id, q) {
-  const smtpPath = path.join(__dirname, 'smtp.json');
-  if (process.env.MANTRA_TEST === 'yes' || !fs.existsSync(smtpPath)) return;
-  try {
-    const cfg = JSON.parse(fs.readFileSync(smtpPath, 'utf8'));
-    const smtp = require('nodemailer').createTransport({
-      host: cfg.host,
-      port: Number(cfg.port),
-      secure: Number(cfg.port) === 465,
-      requireTLS: cfg.requireTLS !== false && Number(cfg.port) !== 465,
-      auth: { user: cfg.user, pass: cfg.pass },
-    });
-    store.updateQuoteMail(id, 'sending');
-    const results = await Promise.allSettled([
-      smtp.sendMail({
-        from: cfg.from,
-        to: cfg.to,
-        subject: `Mantra FX enquiry #${id}`,
-        text: JSON.stringify(q, null, 2),
-      }),
-      smtp.sendMail({
-        from: cfg.from,
-        to: q.email,
-        subject: 'Mantra FX | Request received',
-        text: `Thank you for contacting Mantra FX. We received your request #${id}.`,
-      }),
-    ]);
-    store.updateQuoteMail(id, results.map((r) => r.status).join(' / '));
-  } catch {
-    store.updateQuoteMail(id, 'failed');
-  }
-}
-
 function readJsonBody(req) {
   if (req.body !== undefined) {
     if (typeof req.body === 'string') {
       try {
-        return Promise.resolve(JSON.parse(req.body));
+        return Promise.resolve(JSON.parse(req.body || '{}'));
       } catch {
         return Promise.reject(Object.assign(new Error('Invalid JSON'), { status: 400 }));
       }
     }
     if (Buffer.isBuffer(req.body)) {
       try {
-        return Promise.resolve(JSON.parse(req.body.toString('utf8')));
+        return Promise.resolve(JSON.parse(req.body.toString('utf8') || '{}'));
       } catch {
         return Promise.reject(Object.assign(new Error('Invalid JSON'), { status: 400 }));
       }
@@ -348,8 +104,10 @@ function readJsonBody(req) {
       chunks.push(chunk);
     });
     req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      if (!text) return resolve({});
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        resolve(JSON.parse(text));
       } catch {
         reject(Object.assign(new Error('Invalid JSON'), { status: 400 }));
       }
@@ -358,7 +116,7 @@ function readJsonBody(req) {
   });
 }
 
-function streamUpload(req, ext) {
+function streamUpload(req, ext, maxBytes) {
   return new Promise((resolve, reject) => {
     const filename = `${crypto.randomUUID()}.${ext}`;
     const tmpPath = path.join(mediaDir, `${filename}.part`);
@@ -380,7 +138,7 @@ function streamUpload(req, ext) {
     req.on('data', (chunk) => {
       if (settled) return;
       size += chunk.length;
-      if (size > MAX_UPLOAD_BYTES) {
+      if (size > maxBytes) {
         req.destroy();
         cleanup(Object.assign(new Error('File too large'), { status: 413 }));
         return;
@@ -415,10 +173,86 @@ function streamUpload(req, ext) {
   });
 }
 
+function getAuthenticatedUser(req) {
+  const token = extractToken(req);
+  const payload = verifyToken(token, JWT_SECRET);
+  if (!payload) return null;
+  const user = store.getUserById(payload.id);
+  if (!user || user.token_version !== payload.tv) return null;
+  return user;
+}
+
+function buildAdminOverview(user) {
+  const site = store.getSite();
+  const quotes = store.listQuotes();
+  const emails = store.listEmails();
+  const smtp = store.getSmtpSettings();
+  const projects = Array.isArray(site.projects) ? site.projects : [];
+  const names = Array.isArray(site.names) && site.names.length === 5
+    ? site.names
+    : ['Brand design', 'Web design', 'Social media content', 'Video editing', 'VFX & 3D'];
+
+  const byService = Object.fromEntries(names.map((n) => [n, 0]));
+  const byStatus = { New: 0, 'In progress': 0, Quoted: 0, Closed: 0 };
+  for (const q of quotes) {
+    const svc = q.value?.service;
+    if (svc) byService[svc] = (byService[svc] || 0) + 1;
+    byStatus[q.status] = (byStatus[q.status] || 0) + 1;
+  }
+
+  const emailBreakdown = { sent: 0, simulated_logged: 0, failed: 0 };
+  for (const m of emails) {
+    emailBreakdown[m.status] = (emailBreakdown[m.status] || 0) + 1;
+  }
+
+  const closedCount = byStatus.Closed || 0;
+  const closeRate = quotes.length ? Math.round((closedCount / quotes.length) * 100) : 0;
+
+  return {
+    dbMode: store.mode,
+    user: getSafeUser(user),
+    views: store.getViews(),
+    quotes,
+    emails,
+    analytics: {
+      views: store.getViews(),
+      totalQuotes: quotes.length,
+      closeRate,
+      byService,
+      byStatus,
+      emailBreakdown,
+    },
+    kpis: {
+      totalQuotes: quotes.length,
+      activeQuotes: quotes.filter((q) => q.status !== 'Closed').length,
+      closedQuotes: closedCount,
+      servicesCount: names.length,
+      projectsCount: projects.length,
+      emailsLogged: emails.length,
+    },
+    smtp: {
+      host: smtp?.host || '',
+      port: Number(smtp?.port) || 587,
+      user: smtp?.user || '',
+      pass: smtp?.pass_enc ? '********' : '',
+      from_addr: smtp?.from_addr || '',
+      to_addr: smtp?.to_addr || '',
+      require_tls: smtp?.require_tls !== 0,
+    },
+  };
+}
+
 module.exports = async (req, res, pathname = (req.url || '/').split('?')[0]) => {
-  const fail = (status = 400) => {
-    if (!res.headersSent) res.writeHead(status);
-    res.end();
+  applySecurityHeaders(res);
+  const cors = verifyCorsAndOrigin(req, res);
+  if (cors.preflight) return res.writeHead(cors.ok ? 204 : 403).end();
+  if (!cors.ok) return res.writeHead(403).end();
+
+  const fail = (status = 400, msg = '') => {
+    if (!res.headersSent) {
+      res.writeHead(status, msg ? { 'Content-Type': 'application/json' } : undefined);
+    }
+    res.end(msg ? JSON.stringify({ error: msg }) : undefined);
   };
   const send = (val = {}) =>
     res
@@ -429,20 +263,19 @@ module.exports = async (req, res, pathname = (req.url || '/').split('?')[0]) => 
       .end(JSON.stringify(val));
 
   try {
+    await ensureAdminSeeded();
+
+    // Serve uploaded media safely
     if (/^\/media\/[0-9a-f-]+\.(jpg|png|webp|webm|mp4)$/.test(pathname)) {
       const file = path.join(mediaDir, path.basename(pathname));
       if (!fs.existsSync(file)) return fail(404);
-      const stat = fs.statSync(file);
-      const size = stat.size;
+      const size = fs.statSync(file).size;
       const ext = file.split('.').pop();
-      const contentType = extToMime[ext] || 'application/octet-stream';
+      const contentType =
+        Object.keys(ALLOWED_MIME).find((k) => ALLOWED_MIME[k] === ext) || 'application/octet-stream';
 
       if (size === 0) {
-        res.writeHead(200, {
-          'Content-Type': contentType,
-          'X-Content-Type-Options': 'nosniff',
-          'Content-Length': 0,
-        });
+        res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': 0 });
         return res.end();
       }
 
@@ -451,101 +284,301 @@ module.exports = async (req, res, pathname = (req.url || '/').split('?')[0]) => 
       const end = rangeMatch && rangeMatch[2] ? Math.min(size - 1, Number(rangeMatch[2])) : size - 1;
       if (start > end || start >= size) return fail(416);
 
-      if (rangeMatch) {
-        res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
-      }
+      if (rangeMatch) res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
       res.writeHead(rangeMatch ? 206 : 200, {
         'Content-Type': contentType,
-        'X-Content-Type-Options': 'nosniff',
         'Accept-Ranges': 'bytes',
         'Content-Length': end - start + 1,
       });
       return fs.createReadStream(file, { start, end }).pipe(res);
     }
 
-    if (req.method !== 'POST' || req.headers['x-studio'] !== 'local') {
-      return fail(403);
+    if (req.method !== 'POST' && req.method !== 'GET' && req.method !== 'PATCH' && req.method !== 'PUT' && req.method !== 'DELETE') {
+      return fail(405);
     }
 
     const route = pathname.slice(5);
-    const token = req.headers.cookie?.match(/(?:^|; )studio=([^;]+)/)?.[1];
-    if (!['site', 'quote', 'login'].includes(route) && !store.validSession(token)) {
+    const isPublic = [
+      'site',
+      'quote',
+      'quote/send-otp',
+      'login',
+      'auth/login',
+      'auth/forgot-password',
+      'auth/reset-password',
+      'logout',
+      'auth/logout',
+    ].includes(route);
+    if (!isPublic && req.headers['x-studio'] !== 'local' && !extractToken(req)) {
       return fail(401);
     }
 
-    if (route === 'upload') {
-      const ext = mimeToExt[req.headers['content-type']];
-      if (!ext) return fail(400);
-      const url = await streamUpload(req, ext);
+    const isHttps = isVercel || req.headers['x-forwarded-proto'] === 'https';
+    const ip = getClientIp(req);
+
+    // Public endpoints
+    if (route === 'site') {
+      store.incViews();
+      return send(store.getSite());
+    }
+
+    if (route === 'login' || route === 'auth/login') {
+      if (!checkRateLimit(`login:${ip}`, 25, 15 * 60 * 1000)) {
+        return fail(429, 'Too many login attempts. Try again later.');
+      }
+      const body = await readJsonBody(req);
+      const user = body?.email
+        ? store.getUserByEmail(String(body.email))
+        : store.getAdminUser();
+      if (!user || !(await verifyPassword(body?.password, user.password_hash))) {
+        return fail(401, 'Invalid credentials');
+      }
+      const token = signToken(user, JWT_SECRET);
+      setAuthCookie(res, token, isHttps);
+      return send({ user: getSafeUser(user) });
+    }
+
+    if (route === 'logout' || route === 'auth/logout') {
+      clearAuthCookie(res, isHttps);
+      return send({ ok: true });
+    }
+
+    if (route === 'auth/forgot-password') {
+      if (!checkRateLimit(`forgot:${ip}`, 10, 15 * 60 * 1000)) {
+        return fail(429, 'Too many reset requests. Wait a few minutes.');
+      }
+      const body = await readJsonBody(req);
+      const email = trimStr(body?.email || '', 160).toLowerCase();
+      const admin = store.getAdminUser();
+      if (admin && (!email || admin.email.toLowerCase() === email)) {
+        const { code } = createOtp({
+          store,
+          purpose: 'admin_reset',
+          target: admin.email,
+          secret: JWT_SECRET,
+        });
+        const smtpReady = hasConfiguredSmtp(store, JWT_SECRET);
+        if (!smtpReady && !isVercel) {
+          fs.writeFileSync(path.join(dir, 'last-otp.txt'), `${code}\n`, { mode: 0o600 });
+          console.log(`[Mantra FX local OTP] Admin reset code for ${admin.email}: ${code}`);
+        }
+        await sendOtpEmail({
+          store,
+          jwtSecret: JWT_SECRET,
+          to: admin.email,
+          code,
+          purpose: 'admin_reset',
+          studio: currentStudio(),
+        });
+      }
+      return send({
+        ok: true,
+        smtpConfigured: hasConfiguredSmtp(store, JWT_SECRET),
+        message: 'If the admin email matches, a 6-digit reset OTP has been sent.',
+      });
+    }
+
+    if (route === 'auth/reset-password') {
+      if (!checkRateLimit(`reset:${ip}`, 15, 15 * 60 * 1000)) {
+        return fail(429, 'Too many attempts. Try again later.');
+      }
+      const body = await readJsonBody(req);
+      const admin = store.getAdminUser();
+      const email = trimStr(body?.email || admin?.email || '', 160).toLowerCase();
+      const newPassword = String(body?.newPassword || '');
+      if (!admin || admin.email.toLowerCase() !== email) {
+        return fail(400, 'Invalid email or OTP');
+      }
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        return fail(400, 'New password must be 8–128 characters');
+      }
+      const check = verifyAndConsumeOtp({
+        store,
+        purpose: 'admin_reset',
+        target: admin.email,
+        code: body?.otp,
+        secret: JWT_SECRET,
+      });
+      if (!check.ok) return fail(400, check.error);
+
+      const newHash = await hashPassword(newPassword);
+      const updated = store.updateUserPassword(admin.id, newHash);
+      try {
+        const otpFile = path.join(dir, 'last-otp.txt');
+        if (fs.existsSync(otpFile)) fs.unlinkSync(otpFile);
+      } catch {}
+      const token = signToken(updated, JWT_SECRET);
+      setAuthCookie(res, token, isHttps);
+      return send({ ok: true, user: getSafeUser(updated) });
+    }
+
+    if (route === 'quote/send-otp') {
+      if (!checkRateLimit(`qotp:${ip}`, 20, 15 * 60 * 1000)) {
+        return fail(429, 'Too many OTP requests. Please wait.');
+      }
+      const body = await readJsonBody(req);
+      const email = trimStr(body?.email || '', 160).toLowerCase();
+      if (!isValidEmail(email)) {
+        return fail(400, 'Enter a valid email address first');
+      }
+      const { code } = createOtp({
+        store,
+        purpose: 'quote_verify',
+        target: email,
+        secret: JWT_SECRET,
+      });
+      const delivery = await sendOtpEmail({
+        store,
+        jwtSecret: JWT_SECRET,
+        to: email,
+        code,
+        purpose: 'quote_verify',
+        studio: currentStudio(),
+      });
+      const smtpReady = hasConfiguredSmtp(store, JWT_SECRET);
+      return send({
+        ok: true,
+        delivery,
+        smtpConfigured: smtpReady,
+        ...(smtpReady ? {} : { previewOtp: code }),
+      });
+    }
+
+    if (route === 'quote') {
+      if (!checkRateLimit(`quote:${ip}`, 30, 60 * 60 * 1000)) {
+        return fail(429, 'Rate limit exceeded for quote requests.');
+      }
+      const body = await readJsonBody(req);
+      const clean = sanitizeQuote(body);
+      if (!clean) return fail(400, 'Invalid quote fields');
+      const check = verifyAndConsumeOtp({
+        store,
+        purpose: 'quote_verify',
+        target: clean.email,
+        code: body?.otp,
+        secret: JWT_SECRET,
+      });
+      if (!check.ok) return fail(400, check.error);
+      const code = `MFX-${new Date().getFullYear()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const quote = store.addQuote(code, clean);
+      await notifyNewQuote({ store, jwtSecret: JWT_SECRET, quote, studio: currentStudio() });
+      return send({ id: quote.id, code: quote.code });
+    }
+
+    // Authenticated admin routes (requireAuth + requireAdmin)
+    const user = getAuthenticatedUser(req);
+    if (!user) return fail(401, 'Authentication required');
+
+    if (route === 'auth/me') {
+      return send({ user: getSafeUser(user) });
+    }
+
+    if (user.role !== 'admin') {
+      return fail(403, 'Admin access required');
+    }
+
+    if (route === 'upload' || route === 'admin/upload') {
+      const contentType = req.headers['content-type'];
+      const ext = ALLOWED_MIME[contentType];
+      if (!ext) return fail(400, 'Unsupported media type');
+      const maxBytes = contentType.startsWith('image/') ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+      const url = await streamUpload(req, ext, maxBytes);
       return send({ url });
     }
 
     const body = await readJsonBody(req);
-    const isHttps = isVercel || req.headers['x-forwarded-proto'] === 'https';
-    const secureFlag = isHttps ? '; Secure' : '';
 
     switch (route) {
-      case 'site': {
-        store.incViews();
-        return send(store.getSite());
+      case 'admin':
+      case 'admin/overview': {
+        return send(buildAdminOverview(user));
       }
-      case 'login': {
-        if (Date.now() < lockUntil) return fail(429);
-        if (!password || typeof body?.password !== 'string' || !safeEqual(body.password, password)) {
-          failedLogins++;
-          if (failedLogins >= 8) {
-            lockUntil = Date.now() + 60_000;
-            failedLogins = 0;
-          }
-          return fail(401);
-        }
-        failedLogins = 0;
-        lockUntil = 0;
-        const newToken = crypto.randomUUID();
-        store.saveSession(newToken, Date.now() + SESSION_TTL_MS);
-        res.setHeader(
-          'Set-Cookie',
-          `studio=${newToken}; HttpOnly; SameSite=Strict; Path=/api${secureFlag}`
-        );
-        return send();
-      }
-      case 'logout': {
-        store.deleteSession(token);
-        res.setHeader(
-          'Set-Cookie',
-          `studio=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0${secureFlag}`
-        );
-        return send();
-      }
-      case 'quote': {
-        const clean = sanitizeQuote(body);
-        if (!clean) return fail(400);
-        const id = store.addQuote(clean);
-        notify(id, clean);
-        return send({ id });
-      }
-      case 'admin': {
-        return send({ views: store.getViews(), quotes: store.listQuotes() });
-      }
-      case 'status': {
+      case 'status':
+      case 'admin/quote-update': {
         const id = Number(body?.id);
-        if (!Number.isInteger(id) || id <= 0 || !ALLOWED_STATUSES.has(body?.status)) {
-          return fail(400);
+        const status = body?.status;
+        const notes = trimStr(body?.notes || '', 800);
+        if (!Number.isInteger(id) || id <= 0 || !ALLOWED_STATUSES.has(status)) {
+          return fail(400, 'Invalid quote update');
         }
-        if (store.updateQuoteStatus(id, body.status) === 0) return fail(404);
-        return send();
+        if (store.updateQuote(id, status, notes) === 0) return fail(404, 'Quote not found');
+        if (body?.notifyCustomer) {
+          const updated = store.getQuoteById(id);
+          await notifyStatusChange({ store, jwtSecret: JWT_SECRET, quote: updated, studio: currentStudio() });
+        }
+        return send({ ok: true });
       }
-      case 'save': {
+      case 'admin/quote-delete': {
+        const id = Number(body?.id);
+        if (!Number.isInteger(id) || id <= 0) return fail(400);
+        if (store.deleteQuote(id) === 0) return fail(404);
+        return send({ ok: true });
+      }
+      case 'save':
+      case 'admin/site': {
         const clean = sanitizeSitePayload(body);
-        if (!clean) return fail(400);
+        if (!clean) return fail(400, 'Invalid site payload');
         store.saveSite(clean);
         cleanupUnusedMedia(clean);
-        return send();
+        return send({ ok: true });
+      }
+      case 'admin/settings': {
+        const smtp = body?.smtp || {};
+        const host = trimStr(smtp.host || '', 253);
+        const port = Number(smtp.port) || 587;
+        const smtpUser = trimStr(smtp.user || '', 160);
+        const rawPass = typeof smtp.pass === 'string' ? smtp.pass : '';
+        const from_addr = trimStr(smtp.from_addr || '', 160);
+        const to_addr = trimStr(smtp.to_addr || '', 160);
+        const require_tls = smtp.require_tls !== false;
+
+        if (!isValidSmtpHost(host)) return fail(400, 'Invalid or disallowed SMTP host');
+        if (port < 1 || port > 65535 || !Number.isInteger(port)) return fail(400, 'Invalid SMTP port');
+        if (from_addr && !isValidEmail(from_addr)) return fail(400, 'Invalid From email');
+        if (to_addr && !isValidEmail(to_addr)) return fail(400, 'Invalid To email');
+
+        const existing = store.getSmtpSettings();
+        const pass_enc =
+          rawPass === '********'
+            ? existing?.pass_enc || ''
+            : rawPass
+              ? encryptSecret(rawPass, JWT_SECRET)
+              : '';
+
+        store.saveSmtpSettings({
+          host,
+          port,
+          user: smtpUser,
+          pass_enc,
+          from_addr,
+          to_addr,
+          require_tls,
+        });
+        return send({ ok: true });
+      }
+      case 'admin/test-email': {
+        const result = await sendTestEmails({ store, jwtSecret: JWT_SECRET, studio: currentStudio() });
+        return send({ result, emails: store.listEmails() });
+      }
+      case 'admin/password': {
+        const current = String(body?.currentPassword || '');
+        const nextPass = String(body?.newPassword || '');
+        if (nextPass.length < 8 || nextPass.length > 128) {
+          return fail(400, 'New password must be 8–128 characters');
+        }
+        if (!(await verifyPassword(current, user.password_hash))) {
+          return fail(401, 'Current password is incorrect');
+        }
+        const newHash = await hashPassword(nextPass);
+        const updatedUser = store.updateUserPassword(user.id, newHash);
+        const newToken = signToken(updatedUser, JWT_SECRET);
+        setAuthCookie(res, newToken, isHttps);
+        return send({ user: getSafeUser(updatedUser) });
       }
       default:
         return fail(404);
     }
   } catch (err) {
-    return fail(err?.status || 400);
+    return fail(err?.status || 400, err?.message || 'Bad request');
   }
 };

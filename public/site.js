@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const dialog = $('dialog');
 const dialogTitle = $('.dialog-title');
-const article = $('article');
+const article = $('dialog article');
 const intro = $('#intro');
 const processSection = $('#process');
 const processLine = $('#process-line');
@@ -275,6 +275,7 @@ const serviceDeliverables = [
   ['Commercial & event rhythm cutting', 'Cinema colour grading & LUT matching', 'Dialogue cleanup & sound design'],
   ['3D product modeling & metallic look-dev', 'Motion tracking & VFX compositing', 'Looping 3D hero & launch animations'],
 ];
+let activeServices = [true, true, true, true, true];
 
 let projects = [
   {
@@ -538,6 +539,7 @@ function render() {
   const homeSvcGrid = $('#home-services-grid');
   homeSvcGrid.replaceChildren();
   names.forEach((n, i) => {
+    if (!activeServices[i]) return;
     const card = el('a');
     card.className = 'svc-preview-card';
     card.href = '/services#service-' + i;
@@ -550,7 +552,7 @@ function render() {
 
   const homeGallery = $('#home-gallery');
   homeGallery.replaceChildren();
-  for (const p of projects.slice(0, 4)) {
+  for (const p of projects.filter((item) => activeServices[item.i] !== false).slice(0, 4)) {
     homeGallery.append(makeProjectCard(p));
   }
 
@@ -563,6 +565,7 @@ function render() {
   quoteSelect.length = 1;
 
   names.forEach((n, i) => {
+    if (!activeServices[i]) return;
     const jumpLink = el('a', `0${i + 1} · ${n}`);
     jumpLink.href = '#service-' + i;
     jump.append(jumpLink);
@@ -611,13 +614,17 @@ function render() {
   function filter(idx) {
     $('#filters').replaceChildren();
     $('#gallery').replaceChildren();
-    ['All', ...names].forEach((n, i) => {
-      const b = button(n, () => filter(i - 1));
-      if (i - 1 === idx) b.className = 'active';
-      $('#filters').append(b);
+    const visibleTabs = [{ label: 'All', idx: -1 }];
+    names.forEach((n, i) => {
+      if (activeServices[i]) visibleTabs.push({ label: n, idx: i });
     });
+    for (const tab of visibleTabs) {
+      const b = button(tab.label, () => filter(tab.idx));
+      if (tab.idx === idx) b.className = 'active';
+      $('#filters').append(b);
+    }
 
-    for (const p of projects.filter((p) => idx < 0 || p.i === idx)) {
+    for (const p of projects.filter((p) => activeServices[p.i] !== false && (idx < 0 || p.i === idx))) {
       $('#gallery').append(makeProjectCard(p));
     }
 
@@ -640,8 +647,15 @@ async function api(route, data = {}) {
     headers,
     body: data instanceof File ? data : JSON.stringify(data),
   });
-  if (!r.ok) throw Error('Request failed. Check your input or sign in again.');
-  return r.json();
+  const text = await r.text();
+  let parsed = {};
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {}
+  if (!r.ok) {
+    throw Error(parsed.error || 'Request failed. Check your input or sign in again.');
+  }
+  return parsed;
 }
 
 applyRoute(location.pathname, location.search);
@@ -654,6 +668,9 @@ const loaded = api('site')
       reel = s.reel || null;
       if (Array.isArray(s.names) && s.names.length === 5) names.splice(0, 5, ...s.names);
       if (Array.isArray(s.desc) && s.desc.length === 5) desc.splice(0, 5, ...s.desc);
+      if (Array.isArray(s.activeServices) && s.activeServices.length === 5) {
+        activeServices = s.activeServices.map(Boolean);
+      }
     }
     render();
     applyRoute(location.pathname, location.search);
@@ -663,20 +680,69 @@ const loaded = api('site')
     applyRoute(location.pathname, location.search);
   });
 
-$('#quote output').textContent = 'Local preview · Requests stay on this computer.';
-$('#quote').onsubmit = async (e) => {
-  e.preventDefault();
-  const form = e.target;
-  const submitBtn = form.querySelector('button[type="submit"]');
-  submitBtn.disabled = true;
+const quoteForm = $('#quote');
+const quoteOtpBox = $('#quote-otp-box');
+const quoteOtpHint = $('#quote-otp-hint');
+const quoteSubmitBtn = $('#quote-submit');
+const quoteEmailInput = $('#quote input[name="email"]');
+const quoteOtpInput = $('#quote input[name="otp"]');
+const quoteOutput = $('#quote output');
+
+quoteOutput.textContent = 'Email OTP verification protects your request from spam.';
+
+quoteEmailInput.addEventListener('input', () => {
+  if (!quoteOtpBox.hidden) {
+    quoteOtpBox.hidden = true;
+    quoteOtpInput.value = '';
+    quoteOtpInput.required = false;
+    quoteSubmitBtn.textContent = 'Send request ↗';
+  }
+});
+
+async function sendQuoteOtp() {
+  const email = quoteEmailInput.value.trim();
+  const res = await api('quote/send-otp', { email });
+  quoteOtpBox.hidden = false;
+  quoteOtpInput.required = true;
+  quoteSubmitBtn.textContent = 'Verify & Submit Quote ↗';
+  quoteOtpHint.textContent =
+    !res.smtpConfigured && res.previewOtp
+      ? `Preview mode (SMTP off) · Enter 6-digit OTP: ${res.previewOtp}`
+      : `Enter the 6-digit verification OTP sent to ${email}`;
+  quoteOtpInput.focus();
+}
+
+$('#quote-resend-otp').onclick = async () => {
+  quoteOutput.textContent = 'Sending new verification code…';
   try {
-    const q = await api('quote', Object.fromEntries(new FormData(form)));
-    form.reset();
-    $('#quote output').textContent = 'Request #' + q.id + ' saved locally.';
-  } catch {
-    $('#quote output').textContent = 'Unable to save. Check the fields and try again.';
+    await sendQuoteOtp();
+    quoteOutput.textContent = 'New verification OTP sent.';
+  } catch (err) {
+    quoteOutput.textContent = err.message;
+  }
+};
+
+quoteForm.onsubmit = async (e) => {
+  e.preventDefault();
+  quoteSubmitBtn.disabled = true;
+  try {
+    if (quoteOtpBox.hidden) {
+      quoteOutput.textContent = 'Sending 6-digit email verification code…';
+      await sendQuoteOtp();
+      quoteOutput.textContent = 'Verify the 6-digit code above to complete your request.';
+    } else {
+      const payload = Object.fromEntries(new FormData(quoteForm));
+      const q = await api('quote', payload);
+      quoteForm.reset();
+      quoteOtpBox.hidden = true;
+      quoteOtpInput.required = false;
+      quoteSubmitBtn.textContent = 'Send request ↗';
+      quoteOutput.textContent = `Request ${q.code || '#' + q.id} saved! Confirmation logged.`;
+    }
+  } catch (err) {
+    quoteOutput.textContent = err.message;
   } finally {
-    submitBtn.disabled = false;
+    quoteSubmitBtn.disabled = false;
   }
 };
 
@@ -691,6 +757,62 @@ async function upload(f) {
 }
 
 // --- Admin Panel ---
+function showForgotPassword() {
+  const email = el('input');
+  email.type = 'email';
+  email.placeholder = 'Admin email';
+  email.value = studio.email || 'mantra.fx.26@gmail.com';
+
+  const msg = el('output');
+  const otpStep = el('div');
+  otpStep.hidden = true;
+
+  const otpInput = el('input');
+  otpInput.type = 'text';
+  otpInput.maxLength = 6;
+  otpInput.placeholder = '6-digit reset OTP';
+
+  const newPass = el('input');
+  newPass.type = 'password';
+  newPass.placeholder = 'New password (min 8 characters)';
+
+  const resetBtn = button('Reset Password & Sign In ↗', async () => {
+    try {
+      await api('auth/reset-password', {
+        email: email.value,
+        otp: otpInput.value,
+        newPassword: newPass.value,
+      });
+      admin();
+    } catch (e) {
+      msg.textContent = e.message;
+    }
+  });
+  otpStep.append(otpInput, newPass, resetBtn);
+
+  const sendOtpBtn = button('Send Reset OTP ↗', async () => {
+    try {
+      const res = await api('auth/forgot-password', { email: email.value });
+      otpStep.hidden = false;
+      msg.textContent = res.smtpConfigured
+        ? 'Reset OTP emailed. Check your inbox.'
+        : 'SMTP off: OTP written to server console / data/last-otp.txt.';
+    } catch (e) {
+      msg.textContent = e.message;
+    }
+  });
+
+  openBox(
+    'Reset Admin Password',
+    el('p', 'Enter the admin email to receive a 6-digit password reset OTP.'),
+    email,
+    sendOtpBtn,
+    otpStep,
+    msg,
+    button('← Back to login', admin)
+  );
+}
+
 async function admin() {
   await loaded;
   let data;
@@ -705,101 +827,52 @@ async function admin() {
       try {
         await api('login', { password: pass.value });
         admin();
-      } catch {
-        msg.textContent = 'Sign-in failed.';
+      } catch (e) {
+        msg.textContent = e.message || 'Sign-in failed.';
       }
     });
     pass.onkeydown = (e) => {
       if (e.key === 'Enter') login.click();
     };
-    openBox('Studio login', pass, login, msg);
+    openBox(
+      'Studio login',
+      pass,
+      login,
+      button('Forgot password? (OTP)', showForgotPassword),
+      msg
+    );
     return;
   }
 
-  const draft = structuredClone({ studio, projects, reel, names, desc });
+  const draft = structuredClone({ studio, projects, reel, names, desc, activeServices });
+  const smtpDraft = structuredClone(data.smtp || {});
+  let emailLogs = data.emails || [];
   let pending = 0;
-  const statusMsg = el('output');
+  let activeTab = 'quotes';
+  let quoteFilter = 'All';
+  let quoteQuery = '';
+  let emailFilter = 'all';
 
-  openBox(
-    'Studio admin',
-    el('p', `${data.views} page views · ${data.quotes.length} requests · Local only`)
-  );
+  const statusMsg = el('output');
+  const tabHost = el('div');
 
   function field(parent, label, value, set, type = 'text') {
     const l = el('label', label);
     const input = el(type === 'textarea' ? 'textarea' : 'input');
     if (type !== 'textarea') input.type = type;
-    input.value = value || '';
+    input.value = value ?? '';
     if (type === 'file') {
       input.onchange = () => {
         if (input.files[0]) set(input.files[0]);
       };
     } else {
-      input.onchange = () => set(input.value);
+      input.oninput = () => set(input.value);
     }
     l.append(input);
     parent.append(l);
     return input;
   }
 
-  function group(label) {
-    const d = el('details');
-    d.append(el('summary', label));
-    article.append(d);
-    return d;
-  }
-
-  const inbox = group('Quote requests');
-  if (!data.quotes.length) inbox.append(el('p', 'No quote requests yet.'));
-  for (const q of data.quotes) {
-    const item = el('details');
-    const state = el('select');
-    item.append(el('summary', `#${q.id} ${q.value.name} · ${q.status}`));
-    for (const [key, v] of Object.entries(q.value)) {
-      if (v) item.append(el('p', `${key} — ${v}`));
-    }
-    item.append(el('div', `${q.created} UTC · Email ${q.mail}`));
-    for (const n of ['New', 'In progress', 'Closed']) state.add(new Option(n, n));
-    state.value = q.status;
-    state.onchange = () =>
-      api('status', { id: q.id, status: state.value })
-        .then(() => {
-          item.querySelector('summary').textContent = `#${q.id} ${q.value.name} · ${state.value}`;
-        })
-        .catch(() => alert('Could not save status'));
-    item.append(state);
-    inbox.append(item);
-  }
-
-  const info = group('Studio & contact');
-  for (const k of ['headline', 'about', 'phone', 'email', 'instagram', 'address', 'review']) {
-    field(
-      info,
-      k.charAt(0).toUpperCase() + k.slice(1),
-      draft.studio[k],
-      (v) => (draft.studio[k] = v),
-      k === 'about' ? 'textarea' : 'text'
-    );
-  }
-
-  const servicesGroup = group('Services');
-  const serviceSelect = el('select');
-  const syncServiceSelect = () => {
-    const prev = serviceSelect.selectedIndex;
-    serviceSelect.replaceChildren();
-    draft.names.forEach((n) => serviceSelect.add(new Option(n)));
-    if (prev >= 0 && prev < draft.names.length) serviceSelect.selectedIndex = prev;
-  };
-  draft.names.forEach((n, i) => {
-    field(servicesGroup, 'Service ' + (i + 1), n, (v) => {
-      draft.names[i] = v;
-      syncServiceSelect();
-      refreshProjects();
-    });
-    field(servicesGroup, 'Description', draft.desc[i], (v) => (draft.desc[i] = v), 'textarea');
-  });
-
-  const panel = group('Work & showreel');
   function fileField(parent, label, accept, done) {
     const input = field(
       parent,
@@ -811,7 +884,7 @@ async function admin() {
         try {
           const url = await upload(f);
           done(url, f);
-          statusMsg.textContent = 'Upload ready. Click Save changes to publish.';
+          statusMsg.textContent = 'Upload ready. Click Save Site & Portfolio to publish.';
         } catch (e) {
           alert(e.message);
           statusMsg.textContent = '';
@@ -825,150 +898,521 @@ async function admin() {
     return input;
   }
 
-  const reelBox = el('div');
-  reelBox.className = 'admin-card';
-  const reelStatus = el('p');
-  const updateReelStatus = () => {
-    reelStatus.textContent = draft.reel
-      ? 'Showreel uploaded: ' + draft.reel.url
-      : 'Using demo reel (no custom showreel uploaded).';
-  };
-  updateReelStatus();
-  reelBox.append(reelStatus);
-  fileField(reelBox, 'Replace showreel (MP4/WebM)', 'video/mp4,video/webm', (url) => {
-    draft.reel = { url, video: true };
-    updateReelStatus();
-  });
-  reelBox.append(
-    button('Clear showreel', () => {
-      draft.reel = null;
-      updateReelStatus();
-    })
-  );
-  panel.append(reelBox);
+  async function saveSiteDraft() {
+    if (pending) return alert('Wait for uploads to finish.');
+    await api('save', draft);
+    studio = structuredClone(draft.studio);
+    projects = structuredClone(draft.projects);
+    reel = structuredClone(draft.reel);
+    names.splice(0, 5, ...draft.names);
+    desc.splice(0, 5, ...draft.desc);
+    activeServices = [...draft.activeServices];
+    render();
+    statusMsg.textContent = 'Site & portfolio changes saved.';
+  }
 
-  syncServiceSelect();
-  panel.append(el('label', 'Service for new project'), serviceSelect);
-  fileField(
-    panel,
-    'Add project media (Image or Video)',
-    'video/mp4,video/webm,image/png,image/jpeg,image/webp',
-    (url, f) => {
-      const cleanName = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-      draft.projects.unshift({
-        title: cleanName || 'New project',
-        i: Math.max(0, serviceSelect.selectedIndex),
-        desc: '',
-        url,
-        video: f.type.startsWith('video'),
+  function renderAdminTab() {
+    tabHost.replaceChildren();
+    $$('.admin-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === activeTab));
+
+    if (activeTab === 'quotes') {
+      const search = el('input');
+      search.placeholder = 'Search by code (MFX-...), customer, phone, company, or service';
+      search.value = quoteQuery;
+
+      const pills = el('div');
+      pills.className = 'admin-pills';
+      const list = el('div');
+
+      const drawQuotes = () => {
+        list.replaceChildren();
+        const qStr = quoteQuery.trim().toLowerCase();
+        const filtered = data.quotes.filter((q) => {
+          if (quoteFilter !== 'All' && q.status !== quoteFilter) return false;
+          if (!qStr) return true;
+          const hay = [q.code, q.value.name, q.value.phone, q.value.email, q.value.company, q.value.service]
+            .join(' ')
+            .toLowerCase();
+          return hay.includes(qStr);
+        });
+        if (!filtered.length) {
+          list.append(el('p', 'No matching quote requests.'));
+          return;
+        }
+        for (const q of filtered) {
+          const item = el('details');
+          item.className = 'admin-card';
+          const sum = el('summary', `${q.code || '#' + q.id} · ${q.value.name} (${q.value.service}) · ${q.status}`);
+          item.append(sum);
+          for (const [key, v] of Object.entries(q.value)) {
+            if (v) item.append(el('p', `${key}: ${v}`));
+          }
+          item.append(el('p', `Submitted: ${q.created} UTC · Mail: ${q.mail}`));
+
+          const state = el('select');
+          for (const n of ['New', 'In progress', 'Quoted', 'Closed']) state.add(new Option(n, n));
+          state.value = q.status;
+
+          const notes = el('textarea');
+          notes.placeholder = 'Admin internal or customer update notes';
+          notes.value = q.notes || '';
+
+          const row = el('div');
+          row.className = 'admin-row';
+          row.append(
+            button('Save', async () => {
+              try {
+                await api('admin/quote-update', { id: q.id, status: state.value, notes: notes.value, notifyCustomer: false });
+                q.status = state.value;
+                q.notes = notes.value;
+                sum.textContent = `${q.code || '#' + q.id} · ${q.value.name} (${q.value.service}) · ${q.status}`;
+                statusMsg.textContent = `Updated ${q.code || '#' + q.id}.`;
+              } catch (e) {
+                alert(e.message);
+              }
+            }),
+            button('Save & Notify Customer', async () => {
+              try {
+                await api('admin/quote-update', { id: q.id, status: state.value, notes: notes.value, notifyCustomer: true });
+                q.status = state.value;
+                q.notes = notes.value;
+                sum.textContent = `${q.code || '#' + q.id} · ${q.value.name} (${q.value.service}) · ${q.status}`;
+                statusMsg.textContent = `Updated ${q.code || '#' + q.id} and logged customer notification.`;
+              } catch (e) {
+                alert(e.message);
+              }
+            }),
+            button('Delete', async () => {
+              if (!confirm(`Delete quote ${q.code || '#' + q.id}?`)) return;
+              try {
+                await api('admin/quote-delete', { id: q.id });
+                data.quotes = data.quotes.filter((x) => x.id !== q.id);
+                drawQuotes();
+                statusMsg.textContent = 'Quote deleted.';
+              } catch (e) {
+                alert(e.message);
+              }
+            })
+          );
+          item.append(state, notes, row);
+          list.append(item);
+        }
+      };
+
+      ['All', 'New', 'In progress', 'Quoted', 'Closed'].forEach((st) => {
+        const b = button(st, () => {
+          quoteFilter = st;
+          pills.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.textContent === st));
+          drawQuotes();
+        });
+        if (st === quoteFilter) b.className = 'active';
+        pills.append(b);
       });
-      refreshProjects();
+
+      search.oninput = () => {
+        quoteQuery = search.value;
+        drawQuotes();
+      };
+      drawQuotes();
+      tabHost.append(search, pills, list);
     }
-  );
 
-  const list = el('div');
-  panel.append(list);
+    if (activeTab === 'analytics') {
+      const a = data.analytics || {};
+      const bySvc = a.byService || {};
+      const byStatus = a.byStatus || {};
+      const emailStats = a.emailBreakdown || {};
 
-  function refreshProjects() {
-    list.replaceChildren();
-    draft.projects.forEach((p, i) => {
-      const card = el('div');
-      card.className = 'admin-card';
-      if (p.url) {
-        const thumb = el(p.video ? 'video' : 'img');
-        thumb.src = p.url;
-        thumb.className = 'admin-thumb';
-        thumb.muted = true;
-        card.append(thumb);
-      }
-      field(card, 'Project title', p.title, (v) => (p.title = v));
+      const makeBarCard = (title, entries) => {
+        const card = el('div');
+        card.className = 'chart-card';
+        card.append(el('h3', title));
+        const maxVal = Math.max(1, ...entries.map(([, v]) => Number(v) || 0));
+        for (const [label, count] of entries) {
+          const row = el('div');
+          row.className = 'bar-row';
+          const meta = el('div');
+          meta.className = 'bar-meta';
+          meta.append(el('span', label), el('strong', String(count)));
+          const track = el('div');
+          track.className = 'bar-track';
+          const fill = el('div');
+          fill.className = 'bar-fill';
+          fill.style.width = `${Math.round(((Number(count) || 0) / maxVal) * 100)}%`;
+          track.append(fill);
+          row.append(meta, track);
+          card.append(row);
+        }
+        return card;
+      };
 
-      const svcLabel = el('label', 'Service category');
-      const svcSel = el('select');
-      draft.names.forEach((name, idx) => svcSel.add(new Option(name, String(idx))));
-      svcSel.value = String(p.i);
-      svcSel.onchange = () => (p.i = Number(svcSel.value));
-      svcLabel.append(svcSel);
-      card.append(svcLabel);
+      const summaryGrid = el('div');
+      summaryGrid.className = 'kpi-grid';
+      [
+        ['Total Page Views', a.views ?? data.views ?? 0],
+        ['Quote Close Rate', `${a.closeRate ?? 0}%`],
+        ['Total Enquiries', a.totalQuotes ?? data.quotes.length],
+      ].forEach(([lbl, val]) => {
+        const c = el('div');
+        c.className = 'kpi-card';
+        c.append(el('strong', String(val)), el('span', lbl));
+        summaryGrid.append(c);
+      });
 
-      field(card, 'Project description', p.desc || '', (v) => (p.desc = v), 'textarea');
+      const charts = el('div');
+      charts.className = 'analytics-grid';
+      charts.append(
+        makeBarCard('Quotes by Service', Object.entries(bySvc)),
+        makeBarCard('Quotes by Status', Object.entries(byStatus)),
+        makeBarCard('Email Delivery Breakdown', [
+          ['Live Sent', emailStats.sent || 0],
+          ['Simulated Logged (SMTP off)', emailStats.simulated_logged || 0],
+          ['Failed', emailStats.failed || 0],
+        ])
+      );
+      tabHost.append(summaryGrid, charts);
+    }
 
+    if (activeTab === 'services') {
+      draft.names.forEach((n, i) => {
+        const card = el('div');
+        card.className = 'admin-card';
+        field(card, `Service ${i + 1} Title`, n, (v) => (draft.names[i] = v));
+        field(card, 'Description', draft.desc[i], (v) => (draft.desc[i] = v), 'textarea');
+        const chkLabel = el('label');
+        chkLabel.className = 'admin-check';
+        const chk = el('input');
+        chk.type = 'checkbox';
+        chk.checked = draft.activeServices[i] !== false;
+        chk.onchange = () => (draft.activeServices[i] = chk.checked);
+        chkLabel.append(chk, el('span', 'Active & visible on website'));
+        card.append(chkLabel);
+        tabHost.append(card);
+      });
+      tabHost.append(
+        button('Save Services ↗', () => saveSiteDraft().catch((e) => alert(e.message)))
+      );
+    }
+
+    if (activeTab === 'portfolio') {
+      const reelBox = el('div');
+      reelBox.className = 'admin-card';
+      const reelStatus = el('p');
+      const updateReelStatus = () => {
+        reelStatus.textContent = draft.reel
+          ? 'Showreel uploaded: ' + draft.reel.url
+          : 'Using demo reel (no custom showreel uploaded).';
+      };
+      updateReelStatus();
+      reelBox.append(reelStatus);
+      fileField(reelBox, 'Replace showreel (MP4/WebM)', 'video/mp4,video/webm', (url) => {
+        draft.reel = { url, video: true };
+        updateReelStatus();
+      });
+      reelBox.append(
+        button('Clear showreel', () => {
+          draft.reel = null;
+          updateReelStatus();
+        })
+      );
+      tabHost.append(reelBox);
+
+      const addBox = el('div');
+      addBox.className = 'admin-card';
+      const serviceSelect = el('select');
+      draft.names.forEach((n) => serviceSelect.add(new Option(n)));
+      addBox.append(el('label', 'Service for new project'), serviceSelect);
+      const list = el('div');
       fileField(
-        card,
-        p.beforeUrl ? 'Replace before-grade media' : 'Add before-grade media (optional)',
+        addBox,
+        'Add project media (Image or Video)',
         'video/mp4,video/webm,image/png,image/jpeg,image/webp',
         (url, f) => {
-          p.beforeUrl = url;
-          p.beforeVideo = f.type.startsWith('video');
+          const cleanName = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+          draft.projects.unshift({
+            title: cleanName || 'New project',
+            i: Math.max(0, serviceSelect.selectedIndex),
+            desc: '',
+            url,
+            video: f.type.startsWith('video'),
+          });
           refreshProjects();
         }
       );
+      tabHost.append(addBox, list);
 
-      const row = el('div');
-      row.className = 'admin-row';
-      if (i > 0) {
-        row.append(
-          button('Move up ↑', () => {
-            [draft.projects[i - 1], draft.projects[i]] = [draft.projects[i], draft.projects[i - 1]];
-            refreshProjects();
-          })
+      function refreshProjects() {
+        list.replaceChildren();
+        draft.projects.forEach((p, i) => {
+          const card = el('div');
+          card.className = 'admin-card';
+          if (p.url) {
+            const thumb = el(p.video ? 'video' : 'img');
+            thumb.src = p.url;
+            thumb.className = 'admin-thumb';
+            thumb.muted = true;
+            card.append(thumb);
+          }
+          field(card, 'Project title', p.title, (v) => (p.title = v));
+          const svcLabel = el('label', 'Service category');
+          const svcSel = el('select');
+          draft.names.forEach((name, idx) => svcSel.add(new Option(name, String(idx))));
+          svcSel.value = String(p.i);
+          svcSel.onchange = () => (p.i = Number(svcSel.value));
+          svcLabel.append(svcSel);
+          card.append(svcLabel);
+          field(card, 'Project description', p.desc || '', (v) => (p.desc = v), 'textarea');
+          fileField(
+            card,
+            p.beforeUrl ? 'Replace before-grade media' : 'Add before-grade media (optional)',
+            'video/mp4,video/webm,image/png,image/jpeg,image/webp',
+            (url, f) => {
+              p.beforeUrl = url;
+              p.beforeVideo = f.type.startsWith('video');
+              refreshProjects();
+            }
+          );
+          const row = el('div');
+          row.className = 'admin-row';
+          if (i > 0) {
+            row.append(
+              button('Move up ↑', () => {
+                [draft.projects[i - 1], draft.projects[i]] = [draft.projects[i], draft.projects[i - 1]];
+                refreshProjects();
+              })
+            );
+          }
+          if (i < draft.projects.length - 1) {
+            row.append(
+              button('Move down ↓', () => {
+                [draft.projects[i + 1], draft.projects[i]] = [draft.projects[i], draft.projects[i + 1]];
+                refreshProjects();
+              })
+            );
+          }
+          if (p.beforeUrl) {
+            row.append(
+              button('Remove before media', () => {
+                delete p.beforeUrl;
+                delete p.beforeVideo;
+                refreshProjects();
+              })
+            );
+          }
+          row.append(
+            button('Remove ×', () => {
+              draft.projects.splice(i, 1);
+              refreshProjects();
+            })
+          );
+          card.append(row);
+          list.append(card);
+        });
+      }
+      refreshProjects();
+      tabHost.append(
+        button('Save Portfolio & Showreel ↗', () => saveSiteDraft().catch((e) => alert(e.message)))
+      );
+    }
+
+    if (activeTab === 'settings') {
+      const studioBox = el('div');
+      studioBox.className = 'admin-card';
+      studioBox.append(el('h3', 'Studio & Contact Info'));
+      for (const k of ['headline', 'about', 'phone', 'email', 'instagram', 'address', 'review']) {
+        field(
+          studioBox,
+          k.charAt(0).toUpperCase() + k.slice(1),
+          draft.studio[k],
+          (v) => (draft.studio[k] = v),
+          k === 'about' ? 'textarea' : 'text'
         );
       }
-      if (i < draft.projects.length - 1) {
-        row.append(
-          button('Move down ↓', () => {
-            [draft.projects[i + 1], draft.projects[i]] = [draft.projects[i], draft.projects[i + 1]];
-            refreshProjects();
-          })
-        );
-      }
-      if (p.beforeUrl) {
-        row.append(
-          button('Remove before media', () => {
-            delete p.beforeUrl;
-            delete p.beforeVideo;
-            refreshProjects();
-          })
-        );
-      }
-      row.append(
-        button('Remove ×', () => {
-          draft.projects.splice(i, 1);
-          refreshProjects();
+      studioBox.append(
+        button('Save Studio Settings ↗', () => saveSiteDraft().catch((e) => alert(e.message)))
+      );
+
+      const smtpBox = el('div');
+      smtpBox.className = 'admin-card';
+      smtpBox.append(el('h3', 'Encrypted Email / SMTP Settings'));
+      field(smtpBox, 'SMTP Host (e.g. smtp.gmail.com)', smtpDraft.host, (v) => (smtpDraft.host = v));
+      field(smtpBox, 'SMTP Port (587 or 465)', String(smtpDraft.port || 587), (v) => (smtpDraft.port = Number(v) || 587));
+      field(smtpBox, 'SMTP Username', smtpDraft.user, (v) => (smtpDraft.user = v));
+      field(
+        smtpBox,
+        'SMTP Password / App Password (AES-256-GCM encrypted at rest)',
+        smtpDraft.pass,
+        (v) => (smtpDraft.pass = v),
+        'password'
+      );
+      field(smtpBox, 'From Address', smtpDraft.from_addr, (v) => (smtpDraft.from_addr = v));
+      field(smtpBox, 'Admin Alert Recipient Email', smtpDraft.to_addr, (v) => (smtpDraft.to_addr = v));
+      const tlsChk = el('label');
+      tlsChk.className = 'admin-check';
+      const tlsBox = el('input');
+      tlsBox.type = 'checkbox';
+      tlsBox.checked = smtpDraft.require_tls !== false;
+      tlsBox.onchange = () => (smtpDraft.require_tls = tlsBox.checked);
+      tlsChk.append(tlsBox, el('span', 'Require TLS'));
+      smtpBox.append(tlsChk);
+
+      const smtpRow = el('div');
+      smtpRow.className = 'admin-row';
+      smtpRow.append(
+        button('Save SMTP Settings ↗', async () => {
+          try {
+            await api('admin/settings', { smtp: smtpDraft });
+            statusMsg.textContent = 'Encrypted SMTP settings saved.';
+          } catch (e) {
+            alert(e.message);
+          }
+        }),
+        button('Send Test Dual Emails', async () => {
+          try {
+            const res = await api('admin/test-email', {});
+            emailLogs = res.emails || emailLogs;
+            statusMsg.textContent = `Test emails: Admin (${res.result.adminStatus}) / Customer (${res.result.custStatus}).`;
+          } catch (e) {
+            alert(e.message);
+          }
         })
       );
-      card.append(row);
-      list.append(card);
-    });
+      smtpBox.append(smtpRow);
+      tabHost.append(studioBox, smtpBox);
+    }
+
+    if (activeTab === 'emails') {
+      const pills = el('div');
+      pills.className = 'admin-pills';
+      const list = el('div');
+
+      const drawEmails = () => {
+        list.replaceChildren();
+        const filtered = emailLogs.filter(
+          (m) => emailFilter === 'all' || m.recipient_type === emailFilter
+        );
+        if (!filtered.length) {
+          list.append(el('p', 'No email notifications logged yet.'));
+          return;
+        }
+        for (const m of filtered) {
+          const card = el('div');
+          card.className = 'admin-card';
+          const badge = el('span', `${m.recipient_type} · ${m.status}`);
+          badge.className =
+            'admin-badge ' + (m.status === 'sent' ? 'ok' : m.status === 'failed' ? 'err' : '');
+          card.append(
+            badge,
+            el('h3', m.subject),
+            el('p', `To: ${m.recipient_email} · ${m.created} UTC`),
+            el('p', m.preview)
+          );
+          if (m.error) card.append(el('p', `Error: ${m.error}`));
+          list.append(card);
+        }
+      };
+
+      [
+        ['all', 'All Emails'],
+        ['admin', 'Admin Alerts'],
+        ['customer', 'Customer Emails'],
+      ].forEach(([key, label]) => {
+        const b = button(label, () => {
+          emailFilter = key;
+          pills.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.textContent === label));
+          drawEmails();
+        });
+        if (key === emailFilter) b.className = 'active';
+        pills.append(b);
+      });
+      drawEmails();
+      tabHost.append(pills, list);
+    }
+
+    if (activeTab === 'security') {
+      const prof = el('div');
+      prof.className = 'admin-card';
+      prof.append(
+        el('h3', 'Signed-in Admin Session'),
+        el('p', `User: ${data.user?.name || 'Admin'} (${data.user?.email || ''}) · Role: ${data.user?.role || 'admin'}`),
+        el('p', 'Sessions use signed 7-day HttpOnly JWTs with token_version revocation. CLI reset: npm run admin:set-password')
+      );
+
+      const pwBox = el('div');
+      pwBox.className = 'admin-card';
+      pwBox.append(el('h3', 'Change Admin Password'));
+      let cur = '';
+      let next = '';
+      let conf = '';
+      field(pwBox, 'Current password', '', (v) => (cur = v), 'password');
+      field(pwBox, 'New password (min 8 chars)', '', (v) => (next = v), 'password');
+      field(pwBox, 'Confirm new password', '', (v) => (conf = v), 'password');
+      pwBox.append(
+        button('Update Password & Rotate Session ↗', async () => {
+          if (next !== conf) return alert('Passwords do not match.');
+          try {
+            await api('admin/password', { currentPassword: cur, newPassword: next });
+            statusMsg.textContent = 'Password updated and previous tokens revoked.';
+          } catch (e) {
+            alert(e.message);
+          }
+        })
+      );
+      tabHost.append(prof, pwBox);
+    }
   }
 
-  refreshProjects();
-
-  const actions = el('div');
-  actions.className = 'admin-actions';
-  actions.append(
-    button('Save changes ↗', async () => {
-      if (pending) return alert('Wait for uploads to finish.');
-      try {
-        await api('save', draft);
-        studio = structuredClone(draft.studio);
-        projects = structuredClone(draft.projects);
-        reel = structuredClone(draft.reel);
-        names.splice(0, 5, ...draft.names);
-        desc.splice(0, 5, ...draft.desc);
-        render();
-        statusMsg.textContent = 'Changes saved.';
-        dialog.close();
-      } catch (e) {
-        alert(e.message);
-      }
-    }),
+  const topbar = el('div');
+  topbar.className = 'admin-topbar';
+  const dbBadge = el('span', data.dbMode || 'DB: Local SQLite');
+  dbBadge.className = 'admin-badge';
+  topbar.append(
+    dbBadge,
+    el('span', `${data.views} views · ${data.user?.email || ''}`),
     button('Sign out', async () => {
       await api('logout');
       location.href = '/';
     })
   );
-  article.append(statusMsg, actions);
+
+  const kpiGrid = el('div');
+  kpiGrid.className = 'kpi-grid';
+  const k = data.kpis || {};
+  [
+    ['Total Quotes', k.totalQuotes ?? data.quotes.length],
+    ['Active Queue', k.activeQuotes ?? 0],
+    ['Closed', k.closedQuotes ?? 0],
+    ['Services', k.servicesCount ?? 5],
+    ['Portfolio Items', k.projectsCount ?? projects.length],
+    ['Email Alerts', k.emailsLogged ?? emailLogs.length],
+  ].forEach(([label, val]) => {
+    const card = el('div');
+    card.className = 'kpi-card';
+    card.append(el('strong', String(val)), el('span', label));
+    kpiGrid.append(card);
+  });
+
+  const tabs = el('div');
+  tabs.className = 'admin-tabs';
+  [
+    ['quotes', 'Quotes'],
+    ['analytics', 'Analytics'],
+    ['services', 'Services (CMS)'],
+    ['portfolio', 'Portfolio & Reel'],
+    ['settings', 'Site & Email'],
+    ['emails', 'Email Logs'],
+    ['security', 'Security'],
+  ].forEach(([key, label]) => {
+    const b = button(label, () => {
+      activeTab = key;
+      renderAdminTab();
+    });
+    b.dataset.tab = key;
+    tabs.append(b);
+  });
+
+  openBox('Studio Admin Dashboard', topbar, kpiGrid, tabs, tabHost, statusMsg);
+  renderAdminTab();
 }
 
 $('.foot-links').prepend(button('Admin', admin));

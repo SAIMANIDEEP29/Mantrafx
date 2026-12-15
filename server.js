@@ -1,6 +1,7 @@
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
+const { applySecurityHeaders } = require('./lib/security');
 
 process.chdir(__dirname);
 
@@ -90,7 +91,7 @@ const server = http.createServer((req, res) => {
 
   const ext = file.split('.').pop().toLowerCase();
   res.setHeader('Content-Type', mimeTypes[ext] || 'application/octet-stream');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
+  applySecurityHeaders(res);
   fs.createReadStream(file).pipe(res);
 });
 
